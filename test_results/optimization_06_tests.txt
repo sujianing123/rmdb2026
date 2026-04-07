@@ -1,0 +1,60 @@
+Optimization 06: Semi Join
+
+Build command:
+cmake --build /home/sjn/db2025/rmdb/build -j4
+
+Changed behavior under test:
+- Support SELECT ... FROM left_table SEMI JOIN right_table ON join_condition
+- Only left-table columns may be projected
+- Left rows are returned at most once even with multiple right-side matches
+- Empty right table / no matching rows / empty left table produce empty result sets
+
+Scripts used:
+- /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp1.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp2.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp3.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp4.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp5.sh
+
+Run note:
+Execute these scripts one at a time. Each script manages its own rmdb server process and test database.
+
+Test Point 1
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp1.sh
+
+Result:
+| dept_id | dept_name |
+| 1 | HR |
+| 2 | Engineering |
+
+Test Point 2
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp2.sh
+
+Result:
+| dept_id | dept_name |
+| 1 | HR |
+| 2 | Engineering |
+
+Test Point 3
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp3.sh
+
+Result:
+| dept_name |
+| dept_name |
+
+Test Point 4
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp4.sh
+
+Result:
+failure
+
+Test Point 5
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_semi_join_tp5.sh
+
+Result:
+| dept_name |

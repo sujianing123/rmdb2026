@@ -1,0 +1,112 @@
+# Optimization 01
+
+## Build
+
+```bash
+cmake --build /home/sjn/db2025/rmdb/build -j
+```
+
+## Test Commands And Results
+
+
+```bash
+/home/sjn/db2025/rmdb/build/bin/unit_test --gtest_filter=LRUReplacerTest.SampleTest
+```
+
+```text
+Running main() from /home/sjn/db2025/rmdb/deps/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = LRUReplacerTest.SampleTest
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from LRUReplacerTest
+[ RUN      ] LRUReplacerTest.SampleTest
+[       OK ] LRUReplacerTest.SampleTest (0 ms)
+[----------] 1 test from LRUReplacerTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+```
+
+
+```bash
+/home/sjn/db2025/rmdb/build/bin/unit_test --gtest_filter=BufferPoolManagerTest.SampleTest
+```
+
+```text
+Running main() from /home/sjn/db2025/rmdb/deps/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = BufferPoolManagerTest.SampleTest
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from BufferPoolManagerTest
+[ RUN      ] BufferPoolManagerTest.SampleTest
+[       OK ] BufferPoolManagerTest.SampleTest (20 ms)
+[----------] 1 test from BufferPoolManagerTest (20 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (20 ms total)
+[  PASSED  ] 1 test.
+```
+
+
+```bash
+/home/sjn/db2025/rmdb/build/bin/unit_test --gtest_filter=BufferPoolManagerConcurrencyTest.ConcurrencyTest
+```
+
+```text
+Running main() from /home/sjn/db2025/rmdb/deps/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = BufferPoolManagerConcurrencyTest.ConcurrencyTest
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from BufferPoolManagerConcurrencyTest
+[ RUN      ] BufferPoolManagerConcurrencyTest.ConcurrencyTest
+[       OK ] BufferPoolManagerConcurrencyTest.ConcurrencyTest (383 ms)
+[----------] 1 test from BufferPoolManagerConcurrencyTest (384 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (384 ms total)
+[  PASSED  ] 1 test.
+```
+
+
+```bash
+/home/sjn/db2025/rmdb/build/bin/unit_test --gtest_filter=StorageTest.SimpleTest
+```
+
+```text
+Running main() from /home/sjn/db2025/rmdb/deps/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = StorageTest.SimpleTest
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from StorageTest
+[ RUN      ] StorageTest.SimpleTest
+[       OK ] StorageTest.SimpleTest (8634 ms)
+[----------] 1 test from StorageTest (8635 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (8635 ms total)
+[  PASSED  ] 1 test.
+```
+
+
+```bash
+/home/sjn/db2025/rmdb/build/bin/unit_test --gtest_filter=RecordManagerTest.SimpleTest
+```
+
+```text
+Running main() from /home/sjn/db2025/rmdb/deps/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = RecordManagerTest.SimpleTest
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from RecordManagerTest
+[ RUN      ] RecordManagerTest.SimpleTest
+insert 446
+delete 287
+update 267
+[       OK ] RecordManagerTest.SimpleTest (1448 ms)
+[----------] 1 test from RecordManagerTest (1451 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1452 ms total)
+[  PASSED  ] 1 test.
+```

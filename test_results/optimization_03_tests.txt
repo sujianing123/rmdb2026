@@ -1,0 +1,106 @@
+# Optimization 03
+
+## Build
+
+Command:
+cmake --build /home/sjn/db2025/rmdb/build -j
+
+Result:
+Built target rmdb
+
+## tp1
+
+Server command:
+cd /home/sjn/db2025/rmdb && ./build/bin/rmdb index_test_db_tp1
+
+Client command:
+python3 /tmp/rmdb_sql_runner.py /tmp/index_tp1.sql
+
+SQL:
+create table warehouse (id int, name char(8));
+create index warehouse (id);
+show index from warehouse;
+create index warehouse (id,name);
+show index from warehouse;
+drop index warehouse (id);
+drop index warehouse (id,name);
+show index from warehouse;
+
+output.txt:
+| warehouse | unique | (id) |
+| warehouse | unique | (id) |
+| warehouse | unique | (id,name) |
+
+## tp2
+
+Server command:
+cd /home/sjn/db2025/rmdb && ./build/bin/rmdb index_test_db_tp2
+
+Client command:
+python3 /tmp/rmdb_sql_runner.py /tmp/index_tp2.sql
+
+SQL:
+create table warehouse (w_id int, name char(8));
+insert into warehouse values (10 , 'qweruiop');
+insert into warehouse values (534, 'asdfhjkl');
+insert into warehouse values (100,'qwerghjk');
+insert into warehouse values (500,'bgtyhnmj');
+create index warehouse(w_id);
+select * from warehouse where w_id = 10;
+select * from warehouse where w_id < 534 and w_id > 100;
+drop index warehouse(w_id);
+create index warehouse(name);
+select * from warehouse where name = 'qweruiop';
+select * from warehouse where name > 'qwerghjk';
+select * from warehouse where name > 'aszdefgh' and name < 'qweraaaa';
+drop index warehouse(name);
+create index warehouse(w_id,name);
+select * from warehouse where w_id = 100 and name = 'qwerghjk';
+select * from warehouse where w_id < 600 and name > 'bztyhnmj';
+
+output.txt:
+| w_id | name |
+| 10 | qweruiop |
+| w_id | name |
+| 500 | bgtyhnmj |
+| w_id | name |
+| 10 | qweruiop |
+| w_id | name |
+| 10 | qweruiop |
+| w_id | name |
+| 500 | bgtyhnmj |
+| w_id | name |
+| 100 | qwerghjk |
+| w_id | name |
+| 10 | qweruiop |
+| 100 | qwerghjk |
+
+## tp3
+
+Server command:
+cd /home/sjn/db2025/rmdb && ./build/bin/rmdb index_test_db_tp3
+
+Client command:
+python3 /tmp/rmdb_sql_runner.py /tmp/index_tp3.sql
+
+SQL:
+create table warehouse (w_id int, name char(8));
+insert into warehouse values (10 , 'qweruiop');
+insert into warehouse values (534, 'asdfhjkl');
+select * from warehouse where w_id = 10;
+select * from warehouse where w_id < 534 and w_id > 100;
+create index warehouse(w_id);
+insert into warehouse values (500, 'lastdanc');
+update warehouse set w_id = 507 where w_id = 534;
+select * from warehouse where w_id = 10;
+select * from warehouse where w_id < 534 and w_id > 100;
+
+output.txt:
+| w_id | name |
+| 10 | qweruiop |
+| w_id | name |
+| w_id | name |
+| 10 | qweruiop |
+| w_id | name |
+| 500 | lastdanc |
+| 507 | asdfhjkl |

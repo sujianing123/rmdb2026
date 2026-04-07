@@ -1,0 +1,89 @@
+Optimization 05: Aggregation / Group By / Having / Order By / Limit
+
+Build command:
+cmake --build /home/sjn/db2025/rmdb/build -j4
+
+Changed behavior under test:
+- COUNT/MAX/MIN/SUM/AVG over single-table queries
+- GROUP BY and HAVING
+- ORDER BY with multiple keys and LIMIT
+- failure output for invalid grouped queries
+
+Scripts used:
+- /home/sjn/db2025/rmdb/test_results/scripts/run_aggregate_tp1.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/run_aggregate_tp2.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/run_aggregate_tp3.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/run_aggregate_sanity.sh
+
+Run note:
+Execute these scripts one at a time. Each script manages its own rmdb server process and test database.
+
+Test Point 1
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_aggregate_tp1.sh
+
+Result:
+| max_id |
+| 4 |
+| min_score |
+| 74.500000 |
+| avg_score |
+| 90.125000 |
+| course_num |
+| 8 |
+| row_num |
+| 8 |
+| row_num |
+| 0 |
+| sum_score |
+| 189.000000 |
+
+Test Point 2
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_aggregate_tp2.sh
+
+Result:
+| id | max_score | min_score | sum_score |
+| 1 | 99.000000 | 92.000000 | 286.000000 |
+| 2 | 93.500000 | 88.500000 | 271.000000 |
+| 3 | 94.500000 | 89.500000 | 276.500000 |
+| id | max_score |
+| id | max_score |
+| 1 | 100.000000 |
+| id | max_score | min_score |
+| 1 | 100.000000 | 92.000000 |
+| 2 | 93.500000 | 88.500000 |
+| 3 | 94.500000 | 89.500000 |
+| course | row_num | student_num | top_score | lowest_score |
+| DataStructure | 3 | 3 | 95.000000 | 93.500000 |
+| ComputerNetworks | 3 | 3 | 99.000000 | 88.500000 |
+| C++ | 3 | 3 | 92.000000 | 89.000000 |
+| ParallelCompute | 1 | 1 | 100.000000 | 100.000000 |
+| course | id | score |
+| ParallelCompute | 1 | 100.000000 |
+| ComputerNetworks | 1 | 99.000000 |
+| DataStructure | 1 | 95.000000 |
+| DataStructure | 3 | 94.500000 |
+| DataStructure | 2 | 93.500000 |
+| ComputerNetworks | 3 | 92.500000 |
+| C++ | 1 | 92.000000 |
+| C++ | 3 | 89.500000 |
+| C++ | 2 | 89.000000 |
+| ComputerNetworks | 2 | 88.500000 |
+
+Test Point 3
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_aggregate_tp3.sh
+
+Result:
+failure
+failure
+
+Additional Sanity
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_aggregate_sanity.sh
+
+Result:
+| course | id | score |
+| B | 1 | 95.000000 |
+| A | 1 | 90.000000 |

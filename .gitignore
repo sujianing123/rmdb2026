@@ -1,0 +1,10 @@
+# 编译链接期副产物
+build/
+build_client/
+output.txt
+
+# 运行时临时数据库目录与系统日志
+*_test_db_*
+*.log
+*.swp
+.DS_Store

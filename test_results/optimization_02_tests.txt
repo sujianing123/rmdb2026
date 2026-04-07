@@ -1,0 +1,182 @@
+# Optimization 02
+
+## Build
+
+Command:
+cmake --build /home/sjn/db2025/rmdb/build -j
+
+Result:
+/home/sjn/db2025/rmdb/src/execution/executor_insert.h:61:33: warning: comparison of integer expressions of different signedness: ‘size_t’ {aka ‘long unsigned int’} and ‘int’ [-Wsign-compare]
+   61 |             for(size_t i = 0; i < index.col_num; ++i) {
+      |                               ~~^~~~~~~~~~~~~~~
+[100%] Linking CXX executable ../bin/rmdb
+[100%] Built target rmdb
+
+## tp1
+
+Server command:
+cd /home/sjn/db2025/rmdb && ./build/bin/rmdb execution_test_db_tp1_clean
+
+Client command:
+python3 /tmp/rmdb_sql_runner.py /tmp/tp1.sql
+
+SQL:
+create table t1(id int,name char(4));
+show tables;
+create table t2(id int);
+show tables;
+drop table t1;
+show tables;
+drop table t2;
+show tables;
+
+output.txt:
+| Tables |
+| t1 |
+| Tables |
+| t1 |
+| t2 |
+| Tables |
+| t2 |
+| Tables |
+
+
+## tp2
+
+Server command:
+cd /home/sjn/db2025/rmdb && ./build/bin/rmdb execution_test_db_tp2_clean
+
+Client command:
+python3 /tmp/rmdb_sql_runner.py /tmp/tp2.sql
+
+SQL:
+create table grade (name char(20),id int,score float);
+insert into grade values ('Data Structure', 1, 90.5);
+insert into grade values ('Data Structure', 2, 95.0);
+insert into grade values ('Calculus', 2, 92.0);
+insert into grade values ('Calculus', 1, 88.5);
+select * from grade;
+select score,name,id from grade where score > 90;
+select id from grade where name = 'Data Structure';
+select name from grade where id = 2 and score > 90;
+
+output.txt:
+| name | id | score |
+| Data Structure | 1 | 90.500000 |
+| Data Structure | 2 | 95.000000 |
+| Calculus | 2 | 92.000000 |
+| Calculus | 1 | 88.500000 |
+| score | name | id |
+| 90.500000 | Data Structure | 1 |
+| 95.000000 | Data Structure | 2 |
+| 92.000000 | Calculus | 2 |
+| id |
+| 1 |
+| 2 |
+| name |
+| Data Structure |
+| Calculus |
+
+
+## tp3
+
+Server command:
+cd /home/sjn/db2025/rmdb && ./build/bin/rmdb execution_test_db_tp3_clean
+
+Client command:
+python3 /tmp/rmdb_sql_runner.py /tmp/tp3.sql
+
+SQL:
+create table grade (name char(20),id int,score float);
+insert into grade values ('Data Structure', 1, 90.5);
+insert into grade values ('Data Structure', 2, 95.0);
+insert into grade values ('Calculus', 2, 92.0);
+insert into grade values ('Calculus', 1, 88.5);
+select * from grade;
+update grade set score = 90 where name = 'Calculus';
+select * from grade;
+update grade set name = 'Error name' where name > 'A';
+select * from grade;
+update grade set name = 'Error',id = -1,score = 0 where name = 'Error name' and score >= 90;
+select * from grade;
+
+output.txt:
+| name | id | score |
+| Data Structure | 1 | 90.500000 |
+| Data Structure | 2 | 95.000000 |
+| Calculus | 2 | 92.000000 |
+| Calculus | 1 | 88.500000 |
+| name | id | score |
+| Data Structure | 1 | 90.500000 |
+| Data Structure | 2 | 95.000000 |
+| Calculus | 2 | 90.000000 |
+| Calculus | 1 | 90.000000 |
+| name | id | score |
+| Error name | 1 | 90.500000 |
+| Error name | 2 | 95.000000 |
+| Error name | 2 | 90.000000 |
+| Error name | 1 | 90.000000 |
+| name | id | score |
+| Error | -1 | 0.000000 |
+| Error | -1 | 0.000000 |
+| Error | -1 | 0.000000 |
+| Error | -1 | 0.000000 |
+
+
+## tp4
+
+Server command:
+cd /home/sjn/db2025/rmdb && ./build/bin/rmdb execution_test_db_tp4_clean
+
+Client command:
+python3 /tmp/rmdb_sql_runner.py /tmp/tp4.sql
+
+SQL:
+create table grade (name char(20),id int,score float);
+insert into grade values ('Data Structure', 1, 90.5);
+select * from grade;
+delete from grade where score > 90;
+select * from grade;
+
+output.txt:
+| name | id | score |
+| Data Structure | 1 | 90.500000 |
+| name | id | score |
+
+
+## tp5
+
+Server command:
+cd /home/sjn/db2025/rmdb && ./build/bin/rmdb execution_test_db_tp5_clean
+
+Client command:
+python3 /tmp/rmdb_sql_runner.py /tmp/tp5.sql
+
+SQL:
+create table t ( id int , t_name char (3));
+create table d (d_name char(5),id int);
+insert into t values (1,'aaa');
+insert into t values (2,'baa');
+insert into t values (3,'bba');
+insert into d values ('12345',1);
+insert into d values ('23456',2);
+select * from t, d;
+select t.id,t_name,d_name from t,d where t.id = d.id;
+select t.id,t_name,d_name from t join d where t.id = d.id;
+
+output.txt:
+| id | t_name | d_name | id |
+| 1 | aaa | 23456 | 2 |
+| 1 | aaa | 12345 | 1 |
+| 2 | baa | 23456 | 2 |
+| 2 | baa | 12345 | 1 |
+| 3 | bba | 23456 | 2 |
+| 3 | bba | 12345 | 1 |
+| id | t_name | d_name |
+| 1 | aaa | 12345 |
+| 2 | baa | 23456 |
+| id | t_name | d_name |
+| 1 | aaa | 12345 |
+| 2 | baa | 23456 |
+
+

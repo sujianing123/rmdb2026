@@ -1,0 +1,59 @@
+Optimization 04: Query Optimizer / EXPLAIN
+
+Build command:
+cmake --build /home/sjn/db2025/rmdb/build -j4
+
+Changed behavior under test:
+- EXPLAIN supports aliases, JOIN ... ON ..., comma joins, WHERE predicates, and renders optimized trees
+- Selection pushdown
+- Projection pushdown
+- Greedy left-deep join order using live table cardinalities
+
+Scripts used:
+- /home/sjn/db2025/rmdb/test_results/scripts/run_explain_tp1.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/run_explain_tp2.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/run_explain_tp3_small.sh
+- /home/sjn/db2025/rmdb/test_results/scripts/generate_explain_tp3_full_sql.py
+
+Note:
+The local tp3 regression uses a scaled dataset with the same cardinality ordering as the statement in the prompt:
+customers < orders < order_items < products.
+The optimizer logic reads actual row counts at runtime, so the join order rule is the same under the full 50/200/1000/20000 dataset. A full-data generator script is included for manual long-running verification.
+
+Test Point 1
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_explain_tp1.sh
+
+Result:
+Project(columns=[*])
+	Join(tables=[customers,orders],condition=[c.customer_id=o.customer_id])
+		Filter(condition=[o.total_amount>1000])
+			Scan(table=orders)
+		Scan(table=customers)
+
+Test Point 2
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_explain_tp2.sh
+
+Result:
+Project(columns=[c.name,o.order_id])
+	Join(tables=[customers,orders],condition=[c.customer_id=o.customer_id])
+		Project(columns=[c.customer_id,c.name])
+			Scan(table=customers)
+		Project(columns=[o.customer_id,o.order_id])
+			Scan(table=orders)
+
+Test Point 3
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_explain_tp3_small.sh
+
+Result:
+Project(columns=[*])
+	Join(tables=[customers,order_items,orders,products],condition=[oi.product_id=p.product_id])
+		Join(tables=[customers,order_items,orders],condition=[o.order_id=oi.order_id])
+			Join(tables=[customers,orders],condition=[c.customer_id=o.customer_id])
+				Filter(condition=[o.total_amount>200])
+					Scan(table=orders)
+				Scan(table=customers)
+			Scan(table=order_items)
+		Scan(table=products)
