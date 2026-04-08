@@ -1,0 +1,11 @@
+ALIVE True
+PROBE_BEGIN
++------------------+
+|                c |
++------------------+
+|             5000 |
++------------------+
+Total record(s): 1
+
+PROBE_END
+LOG /home/sjn/db2025/rmdb/test_results/txn_churn_server.log

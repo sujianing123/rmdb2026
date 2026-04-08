@@ -89,16 +89,36 @@ public:
      * @param {txn_id_t} txn_id 事务ID
      */    
     Transaction* get_transaction(txn_id_t txn_id) {
-        if(txn_id == INVALID_TXN_ID) return nullptr;
-        
-        std::unique_lock<std::mutex> lock(latch_);
-        assert(TransactionManager::txn_map.find(txn_id) != TransactionManager::txn_map.end());
-        auto *res = TransactionManager::txn_map[txn_id];
-        lock.unlock();
-        assert(res != nullptr);
-        assert(res->get_thread_id() == std::this_thread::get_id());
+        if (txn_id == INVALID_TXN_ID) {
+            return nullptr;
+        }
 
+        std::unique_lock<std::mutex> lock(latch_);
+        auto it = TransactionManager::txn_map.find(txn_id);
+        if (it == TransactionManager::txn_map.end()) {
+            return nullptr;
+        }
+        auto *res = it->second;
+        lock.unlock();
+        if (res == nullptr) {
+            return nullptr;
+        }
         return res;
+    }
+
+    void release_transaction(txn_id_t txn_id) {
+        if (txn_id == INVALID_TXN_ID) {
+            return;
+        }
+        std::unique_lock<std::mutex> lock(latch_);
+        auto it = TransactionManager::txn_map.find(txn_id);
+        if (it == TransactionManager::txn_map.end()) {
+            return;
+        }
+        auto *txn = it->second;
+        TransactionManager::txn_map.erase(it);
+        lock.unlock();
+        delete txn;
     }
 
     std::vector<txn_id_t> get_running_txn_ids(txn_id_t exclude_txn_id = INVALID_TXN_ID) {

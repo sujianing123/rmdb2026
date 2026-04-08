@@ -1,0 +1,11 @@
+ALIVE True
+PROBE_BEGIN
++------------------+------------------+
+|               id |                v |
++------------------+------------------+
+|                1 |                1 |
++------------------+------------------+
+Total record(s): 1
+
+PROBE_END
+LOG /home/sjn/db2025/rmdb/test_results/sigpipe_storm_server.log

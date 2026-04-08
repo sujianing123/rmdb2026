@@ -1,5 +1,5 @@
 performance_phase_check_db
-9
+10
 customer
 21
 customer c_id 0 4 0 1
@@ -138,6 +138,12 @@ stock s_data 2 50 264 0
 stock 8 2
 stock s_i_id 0 4 0 0
 stock s_w_id 0 4 4 0
+
+t
+2
+t id 0 4 0 0
+t v 0 4 4 0
+0
 
 warehouse
 9

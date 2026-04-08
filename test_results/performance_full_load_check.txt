@@ -1,0 +1,74 @@
+LOAD_FAILURES 0
+COUNT_SQL: select count(*) as warehouse_rows from warehouse;
++------------------+
+|   warehouse_rows |
++------------------+
+|                1 |
++------------------+
+Total record(s): 1
+
+COUNT_SQL: select count(*) as district_rows from district;
++------------------+
+|    district_rows |
++------------------+
+|                3 |
++------------------+
+Total record(s): 1
+
+COUNT_SQL: select count(*) as customer_rows from customer;
++------------------+
+|    customer_rows |
++------------------+
+|               30 |
++------------------+
+Total record(s): 1
+
+COUNT_SQL: select count(*) as history_rows from history;
++------------------+
+|     history_rows |
++------------------+
+|               30 |
++------------------+
+Total record(s): 1
+
+COUNT_SQL: select count(*) as new_orders_rows from new_orders;
++------------------+
+|  new_orders_rows |
++------------------+
+|               18 |
++------------------+
+Total record(s): 1
+
+COUNT_SQL: select count(*) as orders_rows from orders;
++------------------+
+|      orders_rows |
++------------------+
+|               30 |
++------------------+
+Total record(s): 1
+
+COUNT_SQL: select count(*) as order_line_rows from order_line;
++------------------+
+|  order_line_rows |
++------------------+
+|              300 |
++------------------+
+Total record(s): 1
+
+COUNT_SQL: select count(*) as item_rows from item;
++------------------+
+|        item_rows |
++------------------+
+|               10 |
++------------------+
+Total record(s): 1
+
+COUNT_SQL: select count(*) as stock_rows from stock;
++------------------+
+|       stock_rows |
++------------------+
+|               10 |
++------------------+
+Total record(s): 1
+
+SERVER_LOG /home/sjn/db2025/rmdb/test_results/performance_full_load_check_server.log

@@ -1,0 +1,15 @@
+SETUP_FAILURES 0
+THREADS 16
+LOOPS 150
+WORKER_FAILURES 0
+SERVER_ALIVE True
+PROBE_RESPONSE_BEGIN
++------------------+
+|                c |
++------------------+
+|             2400 |
++------------------+
+Total record(s): 1
+
+PROBE_RESPONSE_END
+SERVER_LOG /home/sjn/db2025/rmdb/test_results/performance_phase_server.log

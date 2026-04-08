@@ -30,7 +30,7 @@ See the Mulan PSL v2 for more details. */
 #include "analyze/analyze.h"
 
 #define SOCK_PORT 8765
-#define MAX_CONN_LIMIT 8
+#define MAX_CONN_LIMIT 256
 
 static bool should_exit = false;
 
@@ -53,7 +53,6 @@ auto recovery = std::make_unique<RecoveryManager>(disk_manager.get(), buffer_poo
 auto portal = std::make_unique<Portal>(sm_manager.get());
 auto analyze = std::make_unique<Analyze>(sm_manager.get());
 pthread_mutex_t *buffer_mutex;
-pthread_mutex_t *sockfd_mutex;
 std::shared_mutex request_execution_latch;
 
 static jmp_buf jmpbuf;
@@ -188,8 +187,8 @@ void SetTransaction(txn_id_t *txn_id, Context *context) {
 }
 
 void *client_handler(void *sock_fd) {
-    int fd = *((int *)sock_fd);
-    pthread_mutex_unlock(sockfd_mutex);
+    std::unique_ptr<int> owned_fd(reinterpret_cast<int *>(sock_fd));
+    int fd = *owned_fd;
 
     int i_recvBytes;
     // 接收客户端发送的请求
@@ -257,7 +256,8 @@ void *client_handler(void *sock_fd) {
         }
 
         // 开启事务，初始化系统所需的上下文信息（包括事务对象指针、锁管理器指针、日志管理器指针、存放结果的buffer、记录结果长度的变量）
-        Context *context = new Context(lock_manager.get(), log_manager.get(), txn_manager.get(), nullptr, data_send, &offset);
+        Context context_obj(lock_manager.get(), log_manager.get(), txn_manager.get(), nullptr, data_send, &offset);
+        Context *context = &context_obj;
         SetTransaction(&txn_id, context);
 
         bool parser_locked = false;
@@ -362,10 +362,25 @@ void *client_handler(void *sock_fd) {
         {
             txn_manager->commit(context->txn_, context->log_mgr_);
         }
+        if (context->txn_ != nullptr) {
+            auto state = context->txn_->get_state();
+            if (state == TransactionState::COMMITTED || state == TransactionState::ABORTED) {
+                txn_manager->release_transaction(context->txn_->get_transaction_id());
+                txn_id = INVALID_TXN_ID;
+            }
+        }
     }
 
     // Clear
     std::cout << "Terminating current client_connection..." << std::endl;
+    if (txn_id != INVALID_TXN_ID) {
+        auto *txn = txn_manager->get_transaction(txn_id);
+        if (txn != nullptr) {
+            txn_manager->abort(txn, log_manager.get());
+            txn_manager->release_transaction(txn_id);
+        }
+    }
+    delete[] data_send;
     close(fd);           // close a file descriptor.
     pthread_exit(NULL);  // terminate calling thread!
 }
@@ -373,9 +388,7 @@ void *client_handler(void *sock_fd) {
 void start_server() {
     // init mutex
     buffer_mutex = (pthread_mutex_t *)malloc(sizeof(pthread_mutex_t));
-    sockfd_mutex = (pthread_mutex_t *)malloc(sizeof(pthread_mutex_t));
     pthread_mutex_init(buffer_mutex, nullptr);
-    pthread_mutex_init(sockfd_mutex, nullptr);
 
     int sockfd_server;
     int fd_temp;
@@ -416,18 +429,21 @@ void start_server() {
         }
 
         // Block here. Until server accepts a new connection.
-        pthread_mutex_lock(sockfd_mutex);
         int sockfd = accept(sockfd_server, (struct sockaddr *)(&s_addr_client), (socklen_t *)(&client_length));
         if (sockfd == -1) {
             std::cout << "Accept error!" << std::endl;
             continue;  // ignore current socket ,continue while loop.
         }
-        
+
         // 和客户端建立连接，并开启一个线程负责处理客户端请求
-        if (pthread_create(&thread_id, nullptr, &client_handler, (void *)(&sockfd)) != 0) {
+        auto *client_fd = new int(sockfd);
+        if (pthread_create(&thread_id, nullptr, &client_handler, client_fd) != 0) {
             std::cout << "Create thread fail!" << std::endl;
+            close(sockfd);
+            delete client_fd;
             break;  // break while loop
         }
+        pthread_detach(thread_id);
 
     }
 
@@ -449,6 +465,7 @@ int main(int argc, char **argv) {
     }
 
     signal(SIGINT, sigint_handler);
+    signal(SIGPIPE, SIG_IGN);
     try {
         std::cout << "\n"
                      "  _____  __  __ _____  ____  \n"
