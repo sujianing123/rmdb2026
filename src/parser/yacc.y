@@ -228,9 +228,25 @@ value:
     {
         $$ = std::make_shared<IntLit>($1);
     }
+    |   '+' VALUE_INT
+    {
+        $$ = std::make_shared<IntLit>($2);
+    }
+    |   '-' VALUE_INT
+    {
+        $$ = std::make_shared<IntLit>(-$2);
+    }
     |   VALUE_FLOAT
     {
         $$ = std::make_shared<FloatLit>($1);
+    }
+    |   '+' VALUE_FLOAT
+    {
+        $$ = std::make_shared<FloatLit>($2);
+    }
+    |   '-' VALUE_FLOAT
+    {
+        $$ = std::make_shared<FloatLit>(-$2);
     }
     |   VALUE_STRING
     {

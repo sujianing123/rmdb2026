@@ -58,3 +58,4 @@ static const std::string DB_META_NAME = "db.meta";
 
 inline std::atomic<bool> output_file_enabled{true};
 inline std::atomic<bool> force_log_flush_on_commit{true};
+inline std::atomic<bool> performance_mode_enabled{false};

@@ -120,6 +120,14 @@ bool parse_output_file_command(const std::string &input, bool *enabled) {
     return false;
 }
 
+void apply_runtime_mode(bool output_enabled) {
+    output_file_enabled.store(output_enabled);
+    force_log_flush_on_commit.store(output_enabled);
+    performance_mode_enabled.store(!output_enabled);
+    txn_manager->set_concurrency_mode(output_enabled ? ConcurrencyMode::MVCC
+                                                     : ConcurrencyMode::TWO_PHASE_LOCKING);
+}
+
 bool parse_load_command(const std::string &input, std::string *file_name, std::string *table_name) {
     std::string sql = trim_copy(input);
     if (!sql.empty() && sql.back() == ';') {
@@ -232,8 +240,7 @@ void *client_handler(void *sock_fd) {
 
         bool output_enabled = true;
         if (parse_output_file_command(raw_cmd, &output_enabled)) {
-            output_file_enabled.store(output_enabled);
-            force_log_flush_on_commit.store(output_enabled);
+            apply_runtime_mode(output_enabled);
             if (write(fd, data_send, 1) == -1) {
                 break;
             }
