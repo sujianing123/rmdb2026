@@ -249,7 +249,8 @@ void *client_handler(void *sock_fd) {
 
         std::unique_lock<std::shared_mutex> checkpoint_guard;
         std::shared_lock<std::shared_mutex> statement_guard;
-        if (is_static_checkpoint_command(raw_cmd)) {
+        bool serialize_all_statements = performance_mode_enabled.load();
+        if (serialize_all_statements || is_static_checkpoint_command(raw_cmd)) {
             checkpoint_guard = std::unique_lock<std::shared_mutex>(request_execution_latch);
         } else {
             statement_guard = std::shared_lock<std::shared_mutex>(request_execution_latch);

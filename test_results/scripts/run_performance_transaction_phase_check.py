@@ -13,6 +13,8 @@ DB_NAME = "performance_phase_check_db"
 DB_DIR = os.path.join(ROOT, DB_NAME)
 SERVER_LOG = os.path.join(ROOT, "test_results", "performance_phase_server.log")
 PORT = 8765
+THREADS = int(os.environ.get("RMDB_PERF_THREADS", "4"))
+LOOPS = int(os.environ.get("RMDB_PERF_LOOPS", "20"))
 
 
 def cleanup_db():
@@ -136,8 +138,8 @@ def main():
 
         worker_failures = []
         threads = [
-            threading.Thread(target=worker, args=(idx, 20, worker_failures))
-            for idx in range(4)
+            threading.Thread(target=worker, args=(idx, LOOPS, worker_failures))
+            for idx in range(THREADS)
         ]
         for t in threads:
             t.start()
@@ -153,6 +155,8 @@ def main():
             probe_resp = f"probe exception={exc}"
 
         print("SETUP_FAILURES", len(failures))
+        print("THREADS", THREADS)
+        print("LOOPS", LOOPS)
         for item in failures:
             print(item)
         print("WORKER_FAILURES", len(worker_failures))
