@@ -13,6 +13,7 @@ See the Mulan PSL v2 for more details. */
 #include "execution_manager.h"
 #include "executor_abstract.h"
 #include "index/ix.h"
+#include "recovery/log_manager.h"
 #include "system/sm.h"
 
 class InsertExecutor : public AbstractExecutor {
@@ -65,6 +66,13 @@ class InsertExecutor : public AbstractExecutor {
         }
         // Insert into record file
         rid_ = fh_->insert_record(rec.data, context_);
+
+        if (context_ != nullptr && context_->txn_ != nullptr && context_->log_mgr_ != nullptr) {
+            InsertLogRecord log_record(context_->txn_->get_transaction_id(), rec, rid_, tab_name_);
+            log_record.prev_lsn_ = context_->txn_->get_prev_lsn();
+            lsn_t lsn = context_->log_mgr_->add_log_to_buffer(&log_record);
+            context_->txn_->set_prev_lsn(lsn);
+        }
         
         // Insert into index
         for(size_t i = 0; i < tab_.indexes.size(); ++i) {
@@ -77,6 +85,16 @@ class InsertExecutor : public AbstractExecutor {
                 offset += index.cols[j].len;
             }
             ih->insert_entry(key.get(), rid_, context_->txn_);
+        }
+        if (context_ != nullptr && context_->txn_ != nullptr) {
+            if (context_->txn_mgr_ != nullptr &&
+                context_->txn_mgr_->get_concurrency_mode() == ConcurrencyMode::MVCC) {
+                context_->txn_mgr_->SetTupleMeta(
+                    fh_->GetFd(), rid_,
+                    TupleMeta{TXN_START_ID + context_->txn_->get_transaction_id(), false});
+                context_->txn_mgr_->SetVersionUndoLink(fh_->GetFd(), rid_, std::nullopt);
+            }
+            context_->txn_->append_write_record(new WriteRecord(WType::INSERT_TUPLE, tab_name_, rid_));
         }
         return nullptr;
     }

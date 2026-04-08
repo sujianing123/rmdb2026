@@ -62,10 +62,29 @@ std::shared_ptr<Query> Analyze::do_analyze(std::shared_ptr<ast::TreeNode> parse)
             set_clause.lhs = check_column(all_cols, set_clause.lhs);
             set_clause.rhs = convert_sv_value(sv_set_clause->val);
             auto col = sm_manager_->db_.get_table(x->tab_name).get_col(set_clause.lhs.col_name);
-            if (col->type == TYPE_FLOAT && set_clause.rhs.type == TYPE_INT) {
-                set_clause.rhs.set_float(static_cast<float>(set_clause.rhs.int_val));
-            } else if (col->type != set_clause.rhs.type) {
-                throw IncompatibleTypeError(coltype2str(col->type), coltype2str(set_clause.rhs.type));
+            set_clause.is_expr = sv_set_clause->is_expr;
+            if (set_clause.is_expr) {
+                set_clause.rhs_col = {.tab_name = x->tab_name, .col_name = sv_set_clause->rhs_col_name};
+                set_clause.rhs_col = check_column(all_cols, set_clause.rhs_col);
+                auto rhs_col = sm_manager_->db_.get_table(x->tab_name).get_col(set_clause.rhs_col.col_name);
+                if (rhs_col->type != col->type) {
+                    throw IncompatibleTypeError(coltype2str(col->type), coltype2str(rhs_col->type));
+                }
+                if (col->type != TYPE_INT && col->type != TYPE_FLOAT) {
+                    throw RMDBError("Arithmetic update only supports numeric columns");
+                }
+                set_clause.arith_op = (sv_set_clause->arith_op == '+') ? ARITH_ADD : ARITH_SUB;
+                if (col->type == TYPE_FLOAT && set_clause.rhs.type == TYPE_INT) {
+                    set_clause.rhs.set_float(static_cast<float>(set_clause.rhs.int_val));
+                } else if (col->type != set_clause.rhs.type) {
+                    throw IncompatibleTypeError(coltype2str(col->type), coltype2str(set_clause.rhs.type));
+                }
+            } else {
+                if (col->type == TYPE_FLOAT && set_clause.rhs.type == TYPE_INT) {
+                    set_clause.rhs.set_float(static_cast<float>(set_clause.rhs.int_val));
+                } else if (col->type != set_clause.rhs.type) {
+                    throw IncompatibleTypeError(coltype2str(col->type), coltype2str(set_clause.rhs.type));
+                }
             }
             query->set_clauses.push_back(set_clause);
         }

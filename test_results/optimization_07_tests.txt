@@ -1,0 +1,76 @@
+Optimization 07: Transaction Control
+
+Build command:
+cmake --build /home/sjn/db2025/rmdb/build -j
+
+Scripts:
+/home/sjn/db2025/rmdb/test_results/scripts/run_transaction_tp1.sh
+/home/sjn/db2025/rmdb/test_results/scripts/run_transaction_tp2.sh
+/home/sjn/db2025/rmdb/test_results/scripts/run_transaction_tp3.sh
+/home/sjn/db2025/rmdb/test_results/scripts/run_transaction_tp4.sh
+
+SQL files:
+/home/sjn/db2025/rmdb/test_results/scripts/transaction_tp1.sql
+/home/sjn/db2025/rmdb/test_results/scripts/transaction_tp2.sql
+/home/sjn/db2025/rmdb/test_results/scripts/transaction_tp3.sql
+/home/sjn/db2025/rmdb/test_results/scripts/transaction_tp4.sql
+
+Test 1: no-index abort
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_transaction_tp1.sh
+
+Database directory:
+/home/sjn/db2025/rmdb/build/transaction_test_db_tp1
+
+output.txt:
+| id | name | score |
+| 1 | xiaohong | 90.000000 |
+
+Test 2: no-index commit
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_transaction_tp2.sh
+
+Database directory:
+/home/sjn/db2025/rmdb/build/transaction_test_db_tp2
+
+output.txt:
+| id | name | score |
+| 1 | xiaohong | 95.500000 |
+| id | name | score |
+| 2 | xiaoming | 99.000000 |
+
+Test 3: indexed abort with insert/update/delete in one transaction
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_transaction_tp3.sh
+
+Database directory:
+/home/sjn/db2025/rmdb/build/transaction_test_db_tp3
+
+output.txt:
+| id | name | score |
+| 1 | xiaohong | 90.000000 |
+| id | name | score |
+| 3 | xiaoliuu | 80.000000 |
+| id | name | score |
+| id | name | score |
+
+Test 4: indexed commit with insert/update/delete in one transaction
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_transaction_tp4.sh
+
+Database directory:
+/home/sjn/db2025/rmdb/build/transaction_test_db_tp4
+
+output.txt:
+| id | name | score |
+| id | name | score |
+| 2 | xiaoming | 99.000000 |
+| id | name | score |
+| id | name | score |
+| 4 | xiaoliuu | 80.000000 |
+
+Notes:
+- These tests were run from /home/sjn/db2025/rmdb/build using ./bin/rmdb <db_name>, so output.txt was generated under build/<db_name>/output.txt.
+- Test 3 verifies rollback restores both base-table rows and unique-index entries after:
+  insert id=2, update id=3->4, delete id=1, abort.
+- Test 4 verifies commit persists the same indexed changes.

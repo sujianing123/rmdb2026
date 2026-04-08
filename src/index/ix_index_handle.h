@@ -9,6 +9,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details. */
 
 #pragma once
+#include <cstring>
 
 #include "ix_defs.h"
 #include "transaction/transaction.h"
@@ -204,6 +205,15 @@ class IxIndexHandle {
     Iid leaf_end() const;
 
     Iid leaf_begin() const;
+
+    int GetFd() const { return fd_; }
+    void FlushFileHdr() {
+        char data[PAGE_SIZE];
+        memset(data, 0, sizeof(data));
+        file_hdr_->update_tot_len();
+        file_hdr_->serialize(data);
+        disk_manager_->write_page(fd_, IX_FILE_HDR_PAGE, data, PAGE_SIZE);
+    }
 
    private:
     // 辅助函数

@@ -17,6 +17,8 @@ See the Mulan PSL v2 for more details. */
 #include "common/context.h"
 
 class Context;
+class LogManager;
+class TransactionManager;
 
 struct ColDef {
     std::string name;  // Column name
@@ -69,6 +71,8 @@ class SmManager {
     void show_index(const std::string& tab_name, Context* context);
 
     void desc_table(const std::string& tab_name, Context* context);
+
+    void create_static_checkpoint(LogManager *log_manager, TransactionManager *txn_manager);
 
     void create_table(const std::string& tab_name, const std::vector<ColDef>& col_defs, Context* context);
 

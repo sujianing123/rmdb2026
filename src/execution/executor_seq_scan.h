@@ -27,6 +27,7 @@ class SeqScanExecutor : public AbstractExecutor {
 
     Rid rid_;
     std::unique_ptr<RecScan> scan_;     // table_iterator
+    std::unique_ptr<RmRecord> current_record_;
 
     SmManager *sm_manager_;
 
@@ -49,19 +50,31 @@ class SeqScanExecutor : public AbstractExecutor {
         scan_ = std::make_unique<RmScan>(fh_);
         while (!scan_->is_end()) {
             rid_ = scan_->rid();
-            auto rec = fh_->get_record(rid_, context_);
+            std::optional<RmRecord> visible;
+            if (context_ != nullptr && context_->txn_mgr_ != nullptr &&
+                context_->txn_mgr_->get_concurrency_mode() == ConcurrencyMode::MVCC) {
+                visible = context_->txn_mgr_->GetVisibleRecord(fh_->GetFd(), rid_, fh_, context_->txn_);
+            } else {
+                visible = *fh_->get_record(rid_, context_);
+            }
+            if (!visible.has_value()) {
+                scan_->next();
+                continue;
+            }
             bool matched = true;
             for (auto &cond : fed_conds_) {
-                if (!eval_condition(cond, cols_, *rec)) {
+                if (!eval_condition(cond, cols_, *visible)) {
                     matched = false;
                     break;
                 }
             }
             if (matched) {
+                current_record_ = std::make_unique<RmRecord>(*visible);
                 return;
             }
             scan_->next();
         }
+        current_record_.reset();
     }
 
     void nextTuple() override {
@@ -71,26 +84,38 @@ class SeqScanExecutor : public AbstractExecutor {
         scan_->next();
         while (!scan_->is_end()) {
             rid_ = scan_->rid();
-            auto rec = fh_->get_record(rid_, context_);
+            std::optional<RmRecord> visible;
+            if (context_ != nullptr && context_->txn_mgr_ != nullptr &&
+                context_->txn_mgr_->get_concurrency_mode() == ConcurrencyMode::MVCC) {
+                visible = context_->txn_mgr_->GetVisibleRecord(fh_->GetFd(), rid_, fh_, context_->txn_);
+            } else {
+                visible = *fh_->get_record(rid_, context_);
+            }
+            if (!visible.has_value()) {
+                scan_->next();
+                continue;
+            }
             bool matched = true;
             for (auto &cond : fed_conds_) {
-                if (!eval_condition(cond, cols_, *rec)) {
+                if (!eval_condition(cond, cols_, *visible)) {
                     matched = false;
                     break;
                 }
             }
             if (matched) {
+                current_record_ = std::make_unique<RmRecord>(*visible);
                 return;
             }
             scan_->next();
         }
+        current_record_.reset();
     }
 
     std::unique_ptr<RmRecord> Next() override {
-        if (scan_ == nullptr || scan_->is_end()) {
+        if (scan_ == nullptr || scan_->is_end() || current_record_ == nullptr) {
             return nullptr;
         }
-        return fh_->get_record(rid_, context_);
+        return std::make_unique<RmRecord>(*current_record_);
     }
 
     bool is_end() const override { return scan_ == nullptr || scan_->is_end(); }

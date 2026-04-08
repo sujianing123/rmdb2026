@@ -1,0 +1,70 @@
+Optimization 08: MVCC (Snapshot Isolation + Write-Write Conflict + Arithmetic Update)
+
+Build command:
+cmake --build /home/sjn/db2025/rmdb/build -j
+
+Scripts:
+/home/sjn/db2025/rmdb/test_results/scripts/run_mvcc_tp1.sh
+/home/sjn/db2025/rmdb/test_results/scripts/run_mvcc_tp2.sh
+/home/sjn/db2025/rmdb/test_results/scripts/run_mvcc_tp3_expr.sh
+
+SQL files:
+/home/sjn/db2025/rmdb/test_results/scripts/mvcc_interleave.py
+/home/sjn/db2025/rmdb/test_results/scripts/mvcc_conflict.py
+/home/sjn/db2025/rmdb/test_results/scripts/mvcc_tp3_expr.sql
+
+Test 1: snapshot visibility with two interleaved transactions
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_mvcc_tp1.sh
+
+Database directory:
+/home/sjn/db2025/rmdb/build/mvcc_test_db_tp1
+
+output.txt:
+| id | score |
+| 1 | 80 |
+| 2 | 90 |
+| id | score |
+| 1 | 80 |
+| 2 | 90 |
+| id | score |
+| 2 | 95 |
+| id | score |
+| 1 | 82 |
+| 2 | 90 |
+| id | score |
+| 1 | 82 |
+| 2 | 95 |
+
+Test 2: write-write conflict detection under snapshot isolation
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_mvcc_tp2.sh
+
+Database directory:
+/home/sjn/db2025/rmdb/build/mvcc_test_db_tp2
+
+output.txt:
+abort
+| id | score |
+| 1 | 85 |
+
+Server log key line:
+Transaction 2 aborted for deadlock prevention
+
+Test 3: arithmetic update expression support
+Command:
+bash /home/sjn/db2025/rmdb/test_results/scripts/run_mvcc_tp3_expr.sh
+
+Database directory:
+/home/sjn/db2025/rmdb/build/mvcc_test_db_tp3_expr
+
+output.txt:
+| id | score |
+| 1 | 85.500000 |
+| 2 | 95.500000 |
+
+Notes:
+- All tests were executed by starting server from build directory with ./bin/rmdb <db_name>.
+- output.txt is generated under build/<db_name>/output.txt.
+- Arithmetic update now supports forms like:
+  update student set score = score + 5.5 where id < 3;

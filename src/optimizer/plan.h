@@ -24,6 +24,7 @@ typedef enum PlanTag{
     T_Help,
     T_ShowTable,
     T_ShowIndex,
+    T_StaticCheckpoint,
     T_DescTable,
     T_CreateTable,
     T_DropTable,

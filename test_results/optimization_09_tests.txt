@@ -1,0 +1,59 @@
+===== tp9_case1_no_checkpoint =====
+before-crash sql: /home/sjn/db2025/rmdb/test_results/scripts/recovery_tp9_case1_before_crash.sql
+  create table t1 (id int, num int);
+  begin;
+  insert into t1 values (1, 1);
+  commit;
+  begin;
+  insert into t1 values (2, 2);
+  crash
+after-restart sql: /home/sjn/db2025/rmdb/test_results/scripts/recovery_tp9_case1_after_restart.sql
+  select * from t1;
+output file: /home/sjn/db2025/rmdb/build/recovery_test_db_tp9_case1/output.txt
+| id | num |
+| 1 | 1 |
+restart.meta offset: 0
+
+===== tp9_case2_with_checkpoint =====
+before-crash sql: /home/sjn/db2025/rmdb/test_results/scripts/recovery_tp9_case2_before_crash.sql
+  create table t1 (id int, num int);
+  begin;
+  insert into t1 values (1, 1);
+  commit;
+  create static_checkpoint;
+  begin;
+  insert into t1 values (2, 2);
+  crash
+after-restart sql: /home/sjn/db2025/rmdb/test_results/scripts/recovery_tp9_case2_after_restart.sql
+  select * from t1;
+output file: /home/sjn/db2025/rmdb/build/recovery_test_db_tp9_case2/output.txt
+| id | num |
+| 1 | 1 |
+restart.meta offset: 170
+
+===== tp9_case3_index_recovery =====
+before-crash sql: /home/sjn/db2025/rmdb/test_results/scripts/recovery_tp9_case3_before_crash.sql
+  create table t2 (id int, name char(8));
+  create index t2 (id);
+  begin;
+  insert into t2 values (10, 'aaa');
+  insert into t2 values (20, 'bbb');
+  commit;
+  begin;
+  update t2 set id = 30 where id = 20;
+  commit;
+  begin;
+  update t2 set id = 40 where id = 30;
+  crash
+after-restart sql: /home/sjn/db2025/rmdb/test_results/scripts/recovery_tp9_case3_after_restart.sql
+  select * from t2 where id = 10;
+  select * from t2 where id = 30;
+  select * from t2 where id = 40;
+output file: /home/sjn/db2025/rmdb/build/recovery_test_db_tp9_case3/output.txt
+| id | name |
+| 10 | aaa |
+| id | name |
+| 30 | bbb |
+| id | name |
+restart.meta offset: 0
+

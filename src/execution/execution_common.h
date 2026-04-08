@@ -22,4 +22,12 @@ auto ReconstructTuple(const TabMeta *schema, const RmRecord &base_tuple, const T
                       const std::vector<UndoLog> &undo_logs) -> std::optional<RmRecord>;
 
 
-auto IsWriteWriteConflict(timestamp_t tuple_ts, Transaction *txn) -> bool;
+inline auto IsWriteWriteConflict(timestamp_t tuple_ts, Transaction *txn) -> bool {
+    if (txn == nullptr) {
+        return false;
+    }
+    if (tuple_ts >= TXN_START_ID) {
+        return (tuple_ts - TXN_START_ID) != txn->get_transaction_id();
+    }
+    return tuple_ts > txn->get_read_ts();
+}

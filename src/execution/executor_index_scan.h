@@ -32,6 +32,7 @@ class IndexScanExecutor : public AbstractExecutor {
     Rid rid_;
     std::unique_ptr<RecScan> scan_;
     bool is_end_{true};
+    std::unique_ptr<RmRecord> current_record_;
 
     SmManager *sm_manager_;
 
@@ -62,20 +63,32 @@ class IndexScanExecutor : public AbstractExecutor {
                 scan_->next();
                 continue;
             }
-            auto rec = fh_->get_record(rid_, context_);
+            std::optional<RmRecord> visible;
+            if (context_ != nullptr && context_->txn_mgr_ != nullptr &&
+                context_->txn_mgr_->get_concurrency_mode() == ConcurrencyMode::MVCC) {
+                visible = context_->txn_mgr_->GetVisibleRecord(fh_->GetFd(), rid_, fh_, context_->txn_);
+            } else {
+                visible = *fh_->get_record(rid_, context_);
+            }
+            if (!visible.has_value()) {
+                scan_->next();
+                continue;
+            }
             bool matched = true;
             for (auto &cond : fed_conds_) {
-                if (!eval_condition(cond, cols_, *rec)) {
+                if (!eval_condition(cond, cols_, *visible)) {
                     matched = false;
                     break;
                 }
             }
             if (matched) {
+                current_record_ = std::make_unique<RmRecord>(*visible);
                 is_end_ = false;
                 return;
             }
             scan_->next();
         }
+        current_record_.reset();
         is_end_ = true;
     }
 
@@ -110,6 +123,12 @@ class IndexScanExecutor : public AbstractExecutor {
     }
 
     void beginTuple() override {
+        if (context_ != nullptr && context_->txn_mgr_ != nullptr &&
+            context_->txn_mgr_->get_concurrency_mode() == ConcurrencyMode::MVCC) {
+            scan_ = std::make_unique<RmScan>(fh_);
+            locate_tuple();
+            return;
+        }
         auto ih = sm_manager_->ihs_.at(sm_manager_->get_ix_manager()->get_index_name(tab_name_, index_meta_.cols)).get();
         std::unique_ptr<char[]> lower_key(new char[index_meta_.col_tot_len]);
         std::unique_ptr<char[]> upper_key(new char[index_meta_.col_tot_len]);
@@ -182,10 +201,10 @@ class IndexScanExecutor : public AbstractExecutor {
     }
 
     std::unique_ptr<RmRecord> Next() override {
-        if (is_end_) {
+        if (is_end_ || current_record_ == nullptr) {
             return nullptr;
         }
-        return fh_->get_record(rid_, context_);
+        return std::make_unique<RmRecord>(*current_record_);
     }
 
     bool is_end() const override { return is_end_; }

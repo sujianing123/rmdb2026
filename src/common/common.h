@@ -82,7 +82,12 @@ struct Condition {
     Value rhs_val;    // right-hand side value
 };
 
+enum ArithmeticOp { ARITH_NONE, ARITH_ADD, ARITH_SUB };
+
 struct SetClause {
     TabCol lhs;
     Value rhs;
+    bool is_expr{false};
+    TabCol rhs_col;
+    ArithmeticOp arith_op{ARITH_NONE};
 };

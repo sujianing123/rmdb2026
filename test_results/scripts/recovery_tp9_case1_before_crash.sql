@@ -1,0 +1,7 @@
+create table t1 (id int, num int);
+begin;
+insert into t1 values (1, 1);
+commit;
+begin;
+insert into t1 values (2, 2);
+crash

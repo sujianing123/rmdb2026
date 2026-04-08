@@ -12,6 +12,8 @@ See the Mulan PSL v2 for more details. */
 
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
+#include <memory>
 #include "log_manager.h"
 #include "storage/disk_manager.h"
 #include "system/sm_manager.h"
@@ -34,9 +36,22 @@ public:
     void analyze();
     void redo();
     void undo();
+
+    int load_checkpoint_lsn() const;
+    void persist_checkpoint_lsn(int lsn_offset) const;
+
 private:
+    std::unique_ptr<LogRecord> parse_log_record(const char *src) const;
+    void apply_redo(const LogRecord *log);
+    void apply_undo(const LogRecord *log);
+
     LogBuffer buffer_;                                              // 读入日志
     DiskManager* disk_manager_;                                     // 用来读写文件
     BufferPoolManager* buffer_pool_manager_;                        // 对页面进行读写
     SmManager* sm_manager_;                                         // 访问数据库元数据
+
+    int analyze_start_offset_{0};
+    std::vector<std::unique_ptr<LogRecord>> parsed_logs_;
+    std::unordered_set<txn_id_t> redo_txns_;
+    std::unordered_set<txn_id_t> undo_txns_;
 };

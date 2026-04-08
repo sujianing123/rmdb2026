@@ -50,6 +50,7 @@ using timestamp_t = int64_t;  // timestamp type, used for transaction concurrenc
 
 // log file
 static const std::string LOG_FILE_NAME = "db.log";
+static const std::string RESTART_FILE_NAME = "restart.meta";
 
 // replacer
 static const std::string REPLACER_TYPE = "LRU";

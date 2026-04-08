@@ -20,8 +20,10 @@ See the Mulan PSL v2 for more details. */
 #include "watermark.h"
 #include "recovery/log_manager.h"
 #include "concurrency/lock_manager.h"
-#include "system/sm_manager.h"
 #include "common/exception.h"
+
+class SmManager;
+class RmFileHandle;
 
 /* 系统采用的并发控制算法，当前题目中要求两阶段封锁并发控制算法 */
 enum class ConcurrencyMode { TWO_PHASE_LOCKING = 0, BASIC_TO, MVCC };
@@ -63,6 +65,18 @@ public:
 
     void abort(Transaction* txn, LogManager* log_manager);
 
+    TupleMeta GetTupleMeta(int fd, const Rid &rid);
+
+    void SetTupleMeta(int fd, const Rid &rid, const TupleMeta &meta);
+
+    void RemoveTupleMeta(int fd, const Rid &rid);
+
+    std::optional<UndoLink> GetVersionUndoLink(int fd, const Rid &rid);
+
+    void SetVersionUndoLink(int fd, const Rid &rid, std::optional<UndoLink> undo_link);
+
+    std::optional<RmRecord> GetVisibleRecord(int fd, const Rid &rid, RmFileHandle *fh, Transaction *txn);
+
     ConcurrencyMode get_concurrency_mode() { return concurrency_mode_; }
 
     void set_concurrency_mode(ConcurrencyMode concurrency_mode) { concurrency_mode_ = concurrency_mode; }
@@ -85,6 +99,22 @@ public:
         assert(res->get_thread_id() == std::this_thread::get_id());
 
         return res;
+    }
+
+    std::vector<txn_id_t> get_running_txn_ids() {
+        std::vector<txn_id_t> running;
+        std::unique_lock<std::mutex> lock(latch_);
+        for (auto &entry : TransactionManager::txn_map) {
+            auto *txn = entry.second;
+            if (txn == nullptr) {
+                continue;
+            }
+            auto state = txn->get_state();
+            if (state != TransactionState::COMMITTED && state != TransactionState::ABORTED) {
+                running.push_back(entry.first);
+            }
+        }
+        return running;
     }
 
     static std::unordered_map<txn_id_t, Transaction *> txn_map;     // 全局事务表，存放事务ID与事务对象的映射关系
@@ -140,6 +170,12 @@ public:
 
 
 private:
+    int64_t make_tuple_key(int fd, const Rid &rid) const {
+        return (static_cast<int64_t>(fd) << 32) ^
+               (static_cast<int64_t>(rid.page_no) << 16) ^
+               static_cast<int64_t>(rid.slot_no);
+    }
+
     ConcurrencyMode concurrency_mode_;      // 事务使用的并发控制算法，目前只需要考虑2PL
     std::atomic<txn_id_t> next_txn_id_{0};  // 用于分发事务ID
     std::atomic<timestamp_t> next_timestamp_{0};    // 用于分发事务时间戳
@@ -149,4 +185,7 @@ private:
 
     std::atomic<timestamp_t> last_commit_ts_{0};    // 最后提交的时间戳,仅用于MVCC
     Watermark running_txns_{0};             // 存储所有正在运行事务的读取时间戳，以便于垃圾回收，仅用于MVCC
+    std::mutex mvcc_latch_;
+    std::unordered_map<int64_t, TupleMeta> tuple_meta_map_;
+    std::unordered_map<int64_t, UndoLink> version_link_map_;
 };

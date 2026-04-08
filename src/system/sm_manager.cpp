@@ -18,6 +18,8 @@ See the Mulan PSL v2 for more details. */
 #include "index/ix.h"
 #include "record/rm.h"
 #include "record_printer.h"
+#include "recovery/log_manager.h"
+#include "transaction/transaction_manager.h"
 
 /**
  * @description: 判断是否为一个文件夹
@@ -59,6 +61,9 @@ void SmManager::create_db(const std::string& db_name) {
 
     // 创建日志文件
     disk_manager_->create_file(LOG_FILE_NAME);
+    int zero = 0;
+    std::ofstream restart_file(RESTART_FILE_NAME, std::ios::binary | std::ios::trunc);
+    restart_file.write(reinterpret_cast<const char *>(&zero), sizeof(int));
 
     // 回到根目录
     if (chdir("..") < 0) {
@@ -176,6 +181,38 @@ void SmManager::show_index(const std::string& tab_name, Context* context) {
         outfile << "| " << tab_name << " | unique | " << cols << " |\n";
     }
     outfile.close();
+}
+
+void SmManager::create_static_checkpoint(LogManager *log_manager, TransactionManager *txn_manager) {
+    if (log_manager == nullptr) {
+        throw RMDBError("Log manager is not initialized");
+    }
+
+    log_manager->flush_log_to_disk();
+    int checkpoint_offset = disk_manager_->get_file_size(LOG_FILE_NAME);
+    if (checkpoint_offset < 0) {
+        checkpoint_offset = 0;
+    }
+
+    std::vector<txn_id_t> running_txns;
+    if (txn_manager != nullptr) {
+        running_txns = txn_manager->get_running_txn_ids();
+    }
+    CheckpointLogRecord ckpt_log(running_txns);
+    log_manager->add_log_to_buffer(&ckpt_log);
+    log_manager->flush_log_to_disk();
+
+    for (auto &entry : fhs_) {
+        entry.second->FlushFileHdr();
+        buffer_pool_manager_->flush_all_pages(entry.second->GetFd());
+    }
+    for (auto &entry : ihs_) {
+        entry.second->FlushFileHdr();
+        buffer_pool_manager_->flush_all_pages(entry.second->GetFd());
+    }
+
+    std::ofstream restart_file(RESTART_FILE_NAME, std::ios::binary | std::ios::trunc);
+    restart_file.write(reinterpret_cast<const char *>(&checkpoint_offset), sizeof(int));
 }
 
 /**

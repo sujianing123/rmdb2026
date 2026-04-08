@@ -53,6 +53,9 @@ struct ShowIndex : public TreeNode {
     ShowIndex(std::string tab_name_) : tab_name(std::move(tab_name_)) {}
 };
 
+struct StaticCheckpoint : public TreeNode {
+};
+
 struct TxnBegin : public TreeNode {
 };
 
@@ -160,9 +163,16 @@ struct Col : public Expr {
 struct SetClause : public TreeNode {
     std::string col_name;
     std::shared_ptr<Value> val;
+    bool is_expr{false};
+    std::string rhs_col_name;
+    char arith_op{0};
 
     SetClause(std::string col_name_, std::shared_ptr<Value> val_) :
             col_name(std::move(col_name_)), val(std::move(val_)) {}
+
+    SetClause(std::string col_name_, std::string rhs_col_name_, char arith_op_, std::shared_ptr<Value> val_) :
+            col_name(std::move(col_name_)), val(std::move(val_)), is_expr(true),
+            rhs_col_name(std::move(rhs_col_name_)), arith_op(arith_op_) {}
 };
 
 struct BinaryExpr : public TreeNode {

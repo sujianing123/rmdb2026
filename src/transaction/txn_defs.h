@@ -11,7 +11,6 @@ See the Mulan PSL v2 for more details. */
 #pragma once
 
 #include <atomic>
-
 #include "common/config.h"
 #include "defs.h"
 #include "record/rm_defs.h"
@@ -58,11 +57,16 @@ class WriteRecord {
 
     inline std::string &GetTableName() { return tab_name_; }
 
+    inline void SetUndoLogIndex(int undo_log_idx) { undo_log_idx_ = undo_log_idx; }
+
+    inline int GetUndoLogIndex() const { return undo_log_idx_; }
+
    private:
     WType wtype_;
     std::string tab_name_;
     Rid rid_;
     RmRecord record_;
+    int undo_log_idx_{-1};
 };
 
 /* 多粒度锁，加锁对象的类型，包括记录和表 */

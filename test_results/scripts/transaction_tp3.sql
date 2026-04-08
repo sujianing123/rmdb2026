@@ -1,0 +1,13 @@
+create table student (id int, name char(8), score float);
+insert into student values (1, 'xiaohong', 90.0);
+insert into student values (3, 'xiaoliuu', 80.0);
+create index student (id);
+begin;
+insert into student values (2, 'xiaoming', 99.0);
+update student set id = 4 where id = 3;
+delete from student where id = 1;
+abort;
+select * from student where id = 1;
+select * from student where id = 3;
+select * from student where id = 2;
+select * from student where id = 4;
