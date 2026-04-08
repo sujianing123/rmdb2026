@@ -101,12 +101,15 @@ public:
         return res;
     }
 
-    std::vector<txn_id_t> get_running_txn_ids() {
+    std::vector<txn_id_t> get_running_txn_ids(txn_id_t exclude_txn_id = INVALID_TXN_ID) {
         std::vector<txn_id_t> running;
         std::unique_lock<std::mutex> lock(latch_);
         for (auto &entry : TransactionManager::txn_map) {
             auto *txn = entry.second;
             if (txn == nullptr) {
+                continue;
+            }
+            if (entry.first == exclude_txn_id) {
                 continue;
             }
             auto state = txn->get_state();

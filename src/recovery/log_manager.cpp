@@ -71,3 +71,13 @@ void LogManager::flush_log_to_disk() {
     memset(log_buffer_.buffer_, 0, sizeof(log_buffer_.buffer_));
     log_buffer_.offset_ = 0;
 }
+
+void LogManager::flush_log_to_lsn(lsn_t target_lsn) {
+    if (target_lsn == INVALID_LSN) {
+        return;
+    }
+    if (persist_lsn_ >= target_lsn) {
+        return;
+    }
+    flush_log_to_disk();
+}

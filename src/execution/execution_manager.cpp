@@ -97,7 +97,11 @@ void QlManager::run_cmd_utility(std::shared_ptr<Plan> plan, txn_id_t *txn_id, Co
             }
             case T_StaticCheckpoint:
             {
-                sm_manager_->create_static_checkpoint(context->log_mgr_, context->txn_mgr_);
+                txn_id_t exclude_txn_id = INVALID_TXN_ID;
+                if (context != nullptr && context->txn_ != nullptr) {
+                    exclude_txn_id = context->txn_->get_transaction_id();
+                }
+                sm_manager_->create_static_checkpoint(context->log_mgr_, context->txn_mgr_, exclude_txn_id);
                 break;
             }
             case T_DescTable:
@@ -169,12 +173,14 @@ void QlManager::select_from(std::unique_ptr<AbstractExecutor> executorTreeRoot, 
     rec_printer.print_separator(context);
     // print header into file
     std::fstream outfile;
-    outfile.open("output.txt", std::ios::out | std::ios::app);
-    outfile << "|";
-    for(int i = 0; i < captions.size(); ++i) {
-        outfile << " " << captions[i] << " |";
+    if (output_file_enabled.load()) {
+        outfile.open("output.txt", std::ios::out | std::ios::app);
+        outfile << "|";
+        for(int i = 0; i < captions.size(); ++i) {
+            outfile << " " << captions[i] << " |";
+        }
+        outfile << "\n";
     }
-    outfile << "\n";
 
     // Print records
     size_t num_rec = 0;
@@ -198,14 +204,18 @@ void QlManager::select_from(std::unique_ptr<AbstractExecutor> executorTreeRoot, 
         // print record into buffer
         rec_printer.print_record(columns, context);
         // print record into file
-        outfile << "|";
-        for(int i = 0; i < columns.size(); ++i) {
-            outfile << " " << columns[i] << " |";
+        if (outfile.is_open()) {
+            outfile << "|";
+            for(int i = 0; i < columns.size(); ++i) {
+                outfile << " " << columns[i] << " |";
+            }
+            outfile << "\n";
         }
-        outfile << "\n";
         num_rec++;
     }
-    outfile.close();
+    if (outfile.is_open()) {
+        outfile.close();
+    }
     // Print footer into buffer
     rec_printer.print_separator(context);
     // Print record count into buffer

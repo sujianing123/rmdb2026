@@ -146,8 +146,10 @@ void SmManager::close_db() {
  */
 void SmManager::show_tables(Context* context) {
     std::fstream outfile;
-    outfile.open("output.txt", std::ios::out | std::ios::app);
-    outfile << "| Tables |\n";
+    if (output_file_enabled.load()) {
+        outfile.open("output.txt", std::ios::out | std::ios::app);
+        outfile << "| Tables |\n";
+    }
     RecordPrinter printer(1);
     printer.print_separator(context);
     printer.print_record({"Tables"}, context);
@@ -155,16 +157,22 @@ void SmManager::show_tables(Context* context) {
     for (auto &entry : db_.tabs_) {
         auto &tab = entry.second;
         printer.print_record({tab.name}, context);
-        outfile << "| " << tab.name << " |\n";
+        if (outfile.is_open()) {
+            outfile << "| " << tab.name << " |\n";
+        }
     }
     printer.print_separator(context);
-    outfile.close();
+    if (outfile.is_open()) {
+        outfile.close();
+    }
 }
 
 void SmManager::show_index(const std::string& tab_name, Context* context) {
     TabMeta &tab = db_.get_table(tab_name);
     std::fstream outfile;
-    outfile.open("output.txt", std::ios::out | std::ios::app);
+    if (output_file_enabled.load()) {
+        outfile.open("output.txt", std::ios::out | std::ios::app);
+    }
     for (auto &index : tab.indexes) {
         std::string cols = "(";
         for (size_t i = 0; i < index.cols.size(); ++i) {
@@ -178,12 +186,17 @@ void SmManager::show_index(const std::string& tab_name, Context* context) {
         printer.print_separator(context);
         printer.print_record({tab_name, "unique", cols}, context);
         printer.print_separator(context);
-        outfile << "| " << tab_name << " | unique | " << cols << " |\n";
+        if (outfile.is_open()) {
+            outfile << "| " << tab_name << " | unique | " << cols << " |\n";
+        }
     }
-    outfile.close();
+    if (outfile.is_open()) {
+        outfile.close();
+    }
 }
 
-void SmManager::create_static_checkpoint(LogManager *log_manager, TransactionManager *txn_manager) {
+void SmManager::create_static_checkpoint(LogManager *log_manager, TransactionManager *txn_manager,
+                                         txn_id_t exclude_txn_id) {
     if (log_manager == nullptr) {
         throw RMDBError("Log manager is not initialized");
     }
@@ -196,7 +209,7 @@ void SmManager::create_static_checkpoint(LogManager *log_manager, TransactionMan
 
     std::vector<txn_id_t> running_txns;
     if (txn_manager != nullptr) {
-        running_txns = txn_manager->get_running_txn_ids();
+        running_txns = txn_manager->get_running_txn_ids(exclude_txn_id);
     }
     CheckpointLogRecord ckpt_log(running_txns);
     log_manager->add_log_to_buffer(&ckpt_log);

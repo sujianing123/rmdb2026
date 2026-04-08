@@ -494,22 +494,28 @@ class SemiJoinExecutor {
         printer.print_separator(context);
 
         std::fstream outfile;
-        outfile.open("output.txt", std::ios::out | std::ios::app);
-        outfile << "|";
-        for (const auto &header : headers) {
-            outfile << " " << header << " |";
-        }
-        outfile << "\n";
-
-        for (const auto &row : rows) {
-            printer.print_record(row, context);
+        if (output_file_enabled.load()) {
+            outfile.open("output.txt", std::ios::out | std::ios::app);
             outfile << "|";
-            for (const auto &col : row) {
-                outfile << " " << col << " |";
+            for (const auto &header : headers) {
+                outfile << " " << header << " |";
             }
             outfile << "\n";
         }
-        outfile.close();
+
+        for (const auto &row : rows) {
+            printer.print_record(row, context);
+            if (outfile.is_open()) {
+                outfile << "|";
+                for (const auto &col : row) {
+                    outfile << " " << col << " |";
+                }
+                outfile << "\n";
+            }
+        }
+        if (outfile.is_open()) {
+            outfile.close();
+        }
         printer.print_separator(context);
         RecordPrinter::print_record_count(rows.size(), context);
     }

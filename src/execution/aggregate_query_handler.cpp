@@ -1202,12 +1202,14 @@ class AggregateQueryExecutor {
         printer.print_separator(context);
 
         std::fstream outfile;
-        outfile.open("output.txt", std::ios::out | std::ios::app);
-        outfile << "|";
-        for (const auto &header : headers) {
-            outfile << " " << header << " |";
+        if (output_file_enabled.load()) {
+            outfile.open("output.txt", std::ios::out | std::ios::app);
+            outfile << "|";
+            for (const auto &header : headers) {
+                outfile << " " << header << " |";
+            }
+            outfile << "\n";
         }
-        outfile << "\n";
 
         for (const auto &row : rows) {
             std::vector<std::string> output_cols;
@@ -1216,13 +1218,17 @@ class AggregateQueryExecutor {
                 output_cols.push_back(scalar_to_string(value));
             }
             printer.print_record(output_cols, context);
-            outfile << "|";
-            for (const auto &output : output_cols) {
-                outfile << " " << output << " |";
+            if (outfile.is_open()) {
+                outfile << "|";
+                for (const auto &output : output_cols) {
+                    outfile << " " << output << " |";
+                }
+                outfile << "\n";
             }
-            outfile << "\n";
         }
-        outfile.close();
+        if (outfile.is_open()) {
+            outfile.close();
+        }
         printer.print_separator(context);
         RecordPrinter::print_record_count(rows.size(), context);
     }

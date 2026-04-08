@@ -56,3 +56,5 @@ static const std::string RESTART_FILE_NAME = "restart.meta";
 static const std::string REPLACER_TYPE = "LRU";
 
 static const std::string DB_META_NAME = "db.meta";
+
+inline std::atomic<bool> output_file_enabled{true};

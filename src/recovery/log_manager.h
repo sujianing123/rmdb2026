@@ -393,8 +393,10 @@ public:
     
     lsn_t add_log_to_buffer(LogRecord* log_record);
     void flush_log_to_disk();
+    void flush_log_to_lsn(lsn_t target_lsn);
 
     LogBuffer* get_log_buffer() { return &log_buffer_; }
+    lsn_t get_persist_lsn() const { return persist_lsn_; }
 
 private:    
     std::atomic<lsn_t> global_lsn_{0};  // 全局lsn，递增，用于为每条记录分发lsn

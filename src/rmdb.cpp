@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 #include <unistd.h>
 #include <atomic>
 #include <fstream>
+#include <shared_mutex>
 
 #include "execution/aggregate_query_handler.h"
 #include "execution/semi_join_query_handler.h"
@@ -53,6 +54,7 @@ auto portal = std::make_unique<Portal>(sm_manager.get());
 auto analyze = std::make_unique<Analyze>(sm_manager.get());
 pthread_mutex_t *buffer_mutex;
 pthread_mutex_t *sockfd_mutex;
+std::shared_mutex request_execution_latch;
 
 static jmp_buf jmpbuf;
 
@@ -88,7 +90,40 @@ std::string lower_trim_copy(const std::string &input) {
     return s;
 }
 
+std::string normalize_meta_command(const std::string &input) {
+    std::string s = lower_trim_copy(input);
+    if (!s.empty() && s.back() == ';') {
+        s.pop_back();
+        s = trim_copy(s);
+    }
+    return s;
+}
+
+bool is_static_checkpoint_command(const std::string &input) {
+    return normalize_meta_command(input) == "create static_checkpoint";
+}
+
+bool parse_output_file_command(const std::string &input, bool *enabled) {
+    std::string s = normalize_meta_command(input);
+    if (s == "set output_file off") {
+        if (enabled != nullptr) {
+            *enabled = false;
+        }
+        return true;
+    }
+    if (s == "set output_file on") {
+        if (enabled != nullptr) {
+            *enabled = true;
+        }
+        return true;
+    }
+    return false;
+}
+
 void append_output_file(const std::string &content) {
+    if (!output_file_enabled.load()) {
+        return;
+    }
     std::fstream outfile;
     outfile.open("output.txt", std::ios::out | std::ios::app);
     outfile << content;
@@ -166,6 +201,23 @@ void *client_handler(void *sock_fd) {
 
         memset(data_send, '\0', BUFFER_LENGTH);
         offset = 0;
+
+        bool output_enabled = true;
+        if (parse_output_file_command(raw_cmd, &output_enabled)) {
+            output_file_enabled.store(output_enabled);
+            if (write(fd, data_send, 1) == -1) {
+                break;
+            }
+            continue;
+        }
+
+        std::unique_lock<std::shared_mutex> checkpoint_guard;
+        std::shared_lock<std::shared_mutex> statement_guard;
+        if (is_static_checkpoint_command(raw_cmd)) {
+            checkpoint_guard = std::unique_lock<std::shared_mutex>(request_execution_latch);
+        } else {
+            statement_guard = std::shared_lock<std::shared_mutex>(request_execution_latch);
+        }
 
         // 开启事务，初始化系统所需的上下文信息（包括事务对象指针、锁管理器指针、日志管理器指针、存放结果的buffer、记录结果长度的变量）
         Context *context = new Context(lock_manager.get(), log_manager.get(), txn_manager.get(), nullptr, data_send, &offset);

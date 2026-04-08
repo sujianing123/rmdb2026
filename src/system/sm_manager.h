@@ -72,7 +72,8 @@ class SmManager {
 
     void desc_table(const std::string& tab_name, Context* context);
 
-    void create_static_checkpoint(LogManager *log_manager, TransactionManager *txn_manager);
+    void create_static_checkpoint(LogManager *log_manager, TransactionManager *txn_manager,
+                                  txn_id_t exclude_txn_id = INVALID_TXN_ID);
 
     void create_table(const std::string& tab_name, const std::vector<ColDef>& col_defs, Context* context);
 

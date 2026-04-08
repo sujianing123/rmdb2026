@@ -1,0 +1,13 @@
+Local stress check on 2026-04-08
+Scenario:
+- create table t(id int, v int)
+- 2 concurrent clients each perform 20 begin/insert/commit cycles
+- 1 concurrent client issues 5 create static_checkpoint commands
+- crash server
+- restart server
+- run select * from t
+Observed result:
+- server restarted successfully
+- select response received successfully
+- response size: 1781 bytes
+- no local hang reproduced in this stress case
