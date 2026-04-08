@@ -120,6 +120,34 @@ bool parse_output_file_command(const std::string &input, bool *enabled) {
     return false;
 }
 
+bool parse_load_command(const std::string &input, std::string *file_name, std::string *table_name) {
+    std::string sql = trim_copy(input);
+    if (!sql.empty() && sql.back() == ';') {
+        sql.pop_back();
+        sql = trim_copy(sql);
+    }
+    std::string lower = lower_trim_copy(sql);
+    if (lower.size() < 5 || lower.rfind("load ", 0) != 0) {
+        return false;
+    }
+    size_t into_pos = lower.rfind(" into ");
+    if (into_pos == std::string::npos || into_pos <= 5) {
+        return false;
+    }
+    std::string file_part = trim_copy(sql.substr(5, into_pos - 5));
+    std::string table_part = trim_copy(sql.substr(into_pos + 6));
+    if (file_part.empty() || table_part.empty()) {
+        return false;
+    }
+    if (file_name != nullptr) {
+        *file_name = file_part;
+    }
+    if (table_name != nullptr) {
+        *table_name = table_part;
+    }
+    return true;
+}
+
 void append_output_file(const std::string &content) {
     if (!output_file_enabled.load()) {
         return;
@@ -205,6 +233,7 @@ void *client_handler(void *sock_fd) {
         bool output_enabled = true;
         if (parse_output_file_command(raw_cmd, &output_enabled)) {
             output_file_enabled.store(output_enabled);
+            force_log_flush_on_commit.store(output_enabled);
             if (write(fd, data_send, 1) == -1) {
                 break;
             }
@@ -227,13 +256,20 @@ void *client_handler(void *sock_fd) {
         YY_BUFFER_STATE buf = nullptr;
         try {
             std::string sql = trim_copy(raw_cmd);
-            if (!sql.empty() && sql.back() != ';') {
+            std::string load_file_name;
+            std::string load_table_name;
+            bool is_load_command = parse_load_command(sql, &load_file_name, &load_table_name);
+            if (is_load_command) {
+                sm_manager->load_table_data(load_file_name, load_table_name);
+            } else if (!sql.empty() && sql.back() != ';') {
                 std::string low = lower_trim_copy(sql);
                 if (low != "set output_file off" && low != "crash" && low != "exit") {
                     sql.push_back(';');
                 }
             }
-            if (is_explain_command(sql)) {
+            if (is_load_command) {
+                // Bulk load is handled directly without entering the SQL parser.
+            } else if (is_explain_command(sql)) {
                 std::string explain_output = explain_generator->explain_sql(sql);
                 memcpy(data_send, explain_output.c_str(), explain_output.length());
                 data_send[explain_output.length()] = '\0';

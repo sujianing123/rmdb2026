@@ -14,12 +14,49 @@ See the Mulan PSL v2 for more details. */
 #include <unistd.h>
 
 #include <fstream>
+#include <memory>
 
 #include "index/ix.h"
 #include "record/rm.h"
 #include "record_printer.h"
 #include "recovery/log_manager.h"
 #include "transaction/transaction_manager.h"
+
+namespace {
+
+std::vector<std::string> parse_csv_line(const std::string &line) {
+    std::vector<std::string> fields;
+    std::string cur;
+    bool in_quotes = false;
+    for (char ch : line) {
+        if (ch == '"') {
+            in_quotes = !in_quotes;
+            continue;
+        }
+        if (ch == ',' && !in_quotes) {
+            fields.push_back(cur);
+            cur.clear();
+            continue;
+        }
+        if (ch != '\r') {
+            cur.push_back(ch);
+        }
+    }
+    fields.push_back(cur);
+    return fields;
+}
+
+std::unique_ptr<char[]> build_index_key_for_record(const IndexMeta &index, const RmRecord &record) {
+    auto key = std::make_unique<char[]>(index.col_tot_len);
+    int offset = 0;
+    for (int i = 0; i < index.col_num; ++i) {
+        memcpy(key.get() + offset, record.data + index.cols[i].offset, index.cols[i].len);
+        offset += index.cols[i].len;
+    }
+    return key;
+}
+
+}  // namespace
 
 /**
  * @description: 判断是否为一个文件夹
@@ -218,14 +255,96 @@ void SmManager::create_static_checkpoint(LogManager *log_manager, TransactionMan
     for (auto &entry : fhs_) {
         entry.second->FlushFileHdr();
         buffer_pool_manager_->flush_all_pages(entry.second->GetFd());
+        disk_manager_->sync_file(entry.second->GetFd());
     }
     for (auto &entry : ihs_) {
         entry.second->FlushFileHdr();
         buffer_pool_manager_->flush_all_pages(entry.second->GetFd());
+        disk_manager_->sync_file(entry.second->GetFd());
     }
 
     std::ofstream restart_file(RESTART_FILE_NAME, std::ios::binary | std::ios::trunc);
     restart_file.write(reinterpret_cast<const char *>(&checkpoint_offset), sizeof(int));
+}
+
+size_t SmManager::load_table_data(const std::string &file_name, const std::string &tab_name) {
+    TabMeta &tab = db_.get_table(tab_name);
+    auto fh = fhs_.at(tab_name).get();
+
+    std::ifstream infile(file_name);
+    if (!infile.is_open()) {
+        throw FileNotFoundError(file_name);
+    }
+
+    std::string header_line;
+    if (!std::getline(infile, header_line)) {
+        return 0;
+    }
+
+    std::vector<std::string> headers = parse_csv_line(header_line);
+    if (headers.size() != tab.cols.size()) {
+        throw RMDBError("CSV header does not match table schema");
+    }
+    for (size_t i = 0; i < headers.size(); ++i) {
+        if (headers[i] != tab.cols[i].name) {
+            throw RMDBError("CSV header does not match table schema");
+        }
+    }
+
+    size_t loaded_rows = 0;
+    std::string line;
+    while (std::getline(infile, line)) {
+        if (line.empty()) {
+            continue;
+        }
+        auto fields = parse_csv_line(line);
+        if (fields.size() != tab.cols.size()) {
+            throw RMDBError("CSV row does not match table schema");
+        }
+
+        RmRecord rec(fh->get_file_hdr().record_size);
+        for (size_t i = 0; i < tab.cols.size(); ++i) {
+            auto &col = tab.cols[i];
+            const std::string &field = fields[i];
+            char *dest = rec.data + col.offset;
+            switch (col.type) {
+                case TYPE_INT: {
+                    int value = std::stoi(field);
+                    memcpy(dest, &value, sizeof(int));
+                    break;
+                }
+                case TYPE_FLOAT: {
+                    float value = std::stof(field);
+                    memcpy(dest, &value, sizeof(float));
+                    break;
+                }
+                case TYPE_STRING: {
+                    if (static_cast<int>(field.size()) > col.len) {
+                        throw StringOverflowError();
+                    }
+                    memset(dest, 0, col.len);
+                    memcpy(dest, field.data(), field.size());
+                    break;
+                }
+                default:
+                    throw RMDBError("Unsupported column type in load");
+            }
+        }
+
+        Rid rid = fh->insert_record(rec.data, nullptr);
+        for (auto &index : tab.indexes) {
+            auto ix_name = ix_manager_->get_index_name(tab_name, index.cols);
+            auto ih = ihs_.at(ix_name).get();
+            auto key = build_index_key_for_record(index, rec);
+            ih->insert_entry(key.get(), rid, nullptr);
+        }
+        loaded_rows++;
+    }
+
+    fh->FlushFileHdr();
+    buffer_pool_manager_->flush_all_pages(fh->GetFd());
+    disk_manager_->sync_file(fh->GetFd());
+    return loaded_rows;
 }
 
 /**

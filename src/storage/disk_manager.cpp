@@ -171,6 +171,15 @@ void DiskManager::close_file(int fd) {
     path2fd_.erase(path);
 }
 
+void DiskManager::sync_file(int fd) {
+    if (fd < 0) {
+        throw FileNotOpenError(fd);
+    }
+    if (fsync(fd) == -1) {
+        throw UnixError();
+    }
+}
+
 
 /**
  * @description: 获得文件的大小

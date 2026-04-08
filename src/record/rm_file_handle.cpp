@@ -113,6 +113,15 @@ void RmFileHandle::update_record(const Rid& rid, char* buf, Context* context) {
     buffer_pool_manager_->unpin_page(page_handle.page->get_page_id(), true);
 }
 
+void RmFileHandle::set_page_lsn(const Rid &rid, lsn_t page_lsn) {
+    if (page_lsn == INVALID_LSN) {
+        return;
+    }
+    RmPageHandle page_handle = fetch_page_handle(rid.page_no);
+    page_handle.page->set_page_lsn(page_lsn);
+    buffer_pool_manager_->unpin_page(page_handle.page->get_page_id(), true);
+}
+
 /**
  * 以下函数为辅助函数，仅提供参考，可以选择完成如下函数，也可以删除如下函数，在单元测试中不涉及如下函数接口的直接调用
 */

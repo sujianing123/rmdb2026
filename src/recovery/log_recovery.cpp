@@ -32,6 +32,36 @@ bool rid_equal(const Rid &a, const Rid &b) {
     return a.page_no == b.page_no && a.slot_no == b.slot_no;
 }
 
+lsn_t get_page_lsn(SmManager *sm_manager, const std::string &tab_name, const Rid &rid) {
+    if (sm_manager == nullptr) {
+        return INVALID_LSN;
+    }
+    auto iter = sm_manager->fhs_.find(tab_name);
+    if (iter == sm_manager->fhs_.end() || iter->second == nullptr) {
+        return INVALID_LSN;
+    }
+    try {
+        auto *bpm = sm_manager->get_bpm();
+        auto *page = bpm->fetch_page(PageId{iter->second->GetFd(), rid.page_no});
+        if (page == nullptr) {
+            return INVALID_LSN;
+        }
+        lsn_t page_lsn = page->get_page_lsn();
+        bpm->unpin_page(page->get_page_id(), false);
+        return page_lsn;
+    } catch (...) {
+        return INVALID_LSN;
+    }
+}
+
+bool should_redo_table_change(SmManager *sm_manager, const std::string &tab_name, const Rid &rid, lsn_t log_lsn) {
+    lsn_t page_lsn = get_page_lsn(sm_manager, tab_name, rid);
+    if (page_lsn == INVALID_LSN) {
+        return true;
+    }
+    return page_lsn < log_lsn;
+}
+
 std::unique_ptr<RmRecord> try_get_record(RmFileHandle *fh, const Rid &rid) {
     try {
         return fh->get_record(rid, nullptr);
@@ -159,7 +189,7 @@ void RecoveryManager::analyze() {
                 redo_txns_.insert(rec->log_tid_);
                 break;
             case LogType::ABORT:
-                undo_txns_.erase(rec->log_tid_);
+                undo_txns_.insert(rec->log_tid_);
                 break;
             default:
                 break;
@@ -263,12 +293,15 @@ void RecoveryManager::apply_redo(const LogRecord *log) {
             }
             std::string tab_name = table_name_of(ins);
             auto fh = sm_manager_->fhs_.at(tab_name).get();
-            auto rec = try_get_record(fh, ins->rid_);
-            if (rec == nullptr) {
-                put_record_recovery(fh, ins->rid_, ins->insert_value_.data);
-            } else if (rec->size != ins->insert_value_.size ||
-                       memcmp(rec->data, ins->insert_value_.data, ins->insert_value_.size) != 0) {
-                fh->update_record(ins->rid_, ins->insert_value_.data, nullptr);
+            if (should_redo_table_change(sm_manager_, tab_name, ins->rid_, ins->lsn_)) {
+                auto rec = try_get_record(fh, ins->rid_);
+                if (rec == nullptr) {
+                    put_record_recovery(fh, ins->rid_, ins->insert_value_.data);
+                } else if (rec->size != ins->insert_value_.size ||
+                           memcmp(rec->data, ins->insert_value_.data, ins->insert_value_.size) != 0) {
+                    fh->update_record(ins->rid_, ins->insert_value_.data, nullptr);
+                }
+                fh->set_page_lsn(ins->rid_, ins->lsn_);
             }
             auto &tab = sm_manager_->db_.get_table(tab_name);
             ensure_index_entries(sm_manager_, tab_name, tab, ins->insert_value_, ins->rid_);
@@ -283,9 +316,12 @@ void RecoveryManager::apply_redo(const LogRecord *log) {
             auto fh = sm_manager_->fhs_.at(tab_name).get();
             auto &tab = sm_manager_->db_.get_table(tab_name);
             remove_index_entries(sm_manager_, tab_name, tab, del->delete_value_);
-            auto rec = try_get_record(fh, del->rid_);
-            if (rec != nullptr) {
-                fh->delete_record(del->rid_, nullptr);
+            if (should_redo_table_change(sm_manager_, tab_name, del->rid_, del->lsn_)) {
+                auto rec = try_get_record(fh, del->rid_);
+                if (rec != nullptr) {
+                    fh->delete_record(del->rid_, nullptr);
+                }
+                fh->set_page_lsn(del->rid_, del->lsn_);
             }
             break;
         }
@@ -298,11 +334,14 @@ void RecoveryManager::apply_redo(const LogRecord *log) {
             auto fh = sm_manager_->fhs_.at(tab_name).get();
             auto &tab = sm_manager_->db_.get_table(tab_name);
             remove_index_entries(sm_manager_, tab_name, tab, upd->old_value_);
-            auto rec = try_get_record(fh, upd->rid_);
-            if (rec == nullptr) {
-                put_record_recovery(fh, upd->rid_, upd->new_value_.data);
-            } else {
-                fh->update_record(upd->rid_, upd->new_value_.data, nullptr);
+            if (should_redo_table_change(sm_manager_, tab_name, upd->rid_, upd->lsn_)) {
+                auto rec = try_get_record(fh, upd->rid_);
+                if (rec == nullptr) {
+                    put_record_recovery(fh, upd->rid_, upd->new_value_.data);
+                } else {
+                    fh->update_record(upd->rid_, upd->new_value_.data, nullptr);
+                }
+                fh->set_page_lsn(upd->rid_, upd->lsn_);
             }
             ensure_index_entries(sm_manager_, tab_name, tab, upd->new_value_, upd->rid_);
             break;

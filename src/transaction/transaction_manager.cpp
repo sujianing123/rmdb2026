@@ -164,7 +164,7 @@ void TransactionManager::commit(Transaction* txn, LogManager* log_manager) {
     txn->get_index_latch_page_set()->clear();
     txn->get_index_deleted_page_set()->clear();
 
-    if (log_manager != nullptr) {
+    if (log_manager != nullptr && force_log_flush_on_commit.load()) {
         log_manager->flush_log_to_disk();
     }
 
@@ -249,7 +249,7 @@ void TransactionManager::abort(Transaction * txn, LogManager *log_manager) {
     txn->get_index_latch_page_set()->clear();
     txn->get_index_deleted_page_set()->clear();
 
-    if (log_manager != nullptr) {
+    if (log_manager != nullptr && force_log_flush_on_commit.load()) {
         log_manager->flush_log_to_disk();
     }
 

@@ -72,6 +72,7 @@ class InsertExecutor : public AbstractExecutor {
             log_record.prev_lsn_ = context_->txn_->get_prev_lsn();
             lsn_t lsn = context_->log_mgr_->add_log_to_buffer(&log_record);
             context_->txn_->set_prev_lsn(lsn);
+            fh_->set_page_lsn(rid_, lsn);
         }
         
         // Insert into index

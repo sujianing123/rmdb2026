@@ -1,0 +1,30 @@
+elapsed_seconds=0.028
+output_exists=False
+CMD: set output_file off
+
+CMD: create table warehouse (w_id int, w_name char(10), w_street_1 char(20), w_street_2 char(20), w_city char(20), w_state char(2), w_zip char(9), w_tax float, w_ytd float);
+
+CMD: create table item (i_id int, i_im_id int, i_name char(24), i_price float, i_data char(50));
+
+CMD: load ../../src/test/performance_test/table_data/warehouse.csv into warehouse;
+
+CMD: load ../../src/test/performance_test/table_data/item.csv into item;
+
+CMD: select count(*) as warehouse_rows from warehouse;
++------------------+
+|   warehouse_rows |
++------------------+
+|                1 |
++------------------+
+Total record(s): 1
+
+CMD: select count(*) as item_rows from item;
++------------------+
+|        item_rows |
++------------------+
+|               10 |
++------------------+
+Total record(s): 1
+
+CMD: exit
+
