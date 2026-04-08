@@ -80,6 +80,14 @@ bool is_explain_command(const std::string &sql) {
     return prefix == "EXPLAIN";
 }
 
+std::string lower_trim_copy(const std::string &input) {
+    std::string s = trim_copy(input);
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    return s;
+}
+
 void append_output_file(const std::string &content) {
     std::fstream outfile;
     outfile.open("output.txt", std::ios::out | std::ios::app);
@@ -142,11 +150,14 @@ void *client_handler(void *sock_fd) {
         
         printf("i_recvBytes: %d \n ", i_recvBytes);
 
-        if (strcmp(data_recv, "exit") == 0) {
+        std::string raw_cmd = data_recv;
+        std::string normalized_cmd = lower_trim_copy(raw_cmd);
+
+        if (normalized_cmd == "exit" || normalized_cmd == "exit;") {
             std::cout << "Client exit." << std::endl;
             break;
         }
-        if (strcmp(data_recv, "crash") == 0) {
+        if (normalized_cmd == "crash" || normalized_cmd == "crash;") {
             std::cout << "Server crash" << std::endl;
             exit(1);
         }
@@ -163,7 +174,13 @@ void *client_handler(void *sock_fd) {
         bool parser_locked = false;
         YY_BUFFER_STATE buf = nullptr;
         try {
-            std::string sql = data_recv;
+            std::string sql = trim_copy(raw_cmd);
+            if (!sql.empty() && sql.back() != ';') {
+                std::string low = lower_trim_copy(sql);
+                if (low != "set output_file off" && low != "crash" && low != "exit") {
+                    sql.push_back(';');
+                }
+            }
             if (is_explain_command(sql)) {
                 std::string explain_output = explain_generator->explain_sql(sql);
                 memcpy(data_send, explain_output.c_str(), explain_output.length());
@@ -177,7 +194,7 @@ void *client_handler(void *sock_fd) {
             } else {
                 pthread_mutex_lock(buffer_mutex);
                 parser_locked = true;
-                buf = yy_scan_string(data_recv);
+                buf = yy_scan_string(sql.c_str());
                 if (yyparse() == 0) {
                     if (ast::parse_tree != nullptr) {
                         // analyze and rewrite
@@ -217,6 +234,20 @@ void *client_handler(void *sock_fd) {
             offset = e.get_msg_len() + 1;
 
             // 将报错信息写入output.txt
+            append_output_file("failure\n");
+        } catch (std::exception &e) {
+            std::cerr << e.what() << std::endl;
+            std::string str = "failure\n";
+            memcpy(data_send, str.c_str(), str.length());
+            data_send[str.length()] = '\0';
+            offset = str.length();
+            append_output_file("failure\n");
+        } catch (...) {
+            std::cerr << "Unknown server exception" << std::endl;
+            std::string str = "failure\n";
+            memcpy(data_send, str.c_str(), str.length());
+            data_send[str.length()] = '\0';
+            offset = str.length();
             append_output_file("failure\n");
         }
         if (buf != nullptr) {
