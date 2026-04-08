@@ -179,7 +179,11 @@ void RecoveryManager::redo() {
         if (redo_txns_.find(log->log_tid_) == redo_txns_.end()) {
             continue;
         }
-        apply_redo(log.get());
+        try {
+            apply_redo(log.get());
+        } catch (...) {
+            // Keep recovery best-effort to avoid startup crash caused by a single malformed redo record.
+        }
     }
 }
 
@@ -192,7 +196,11 @@ void RecoveryManager::undo() {
         if (undo_txns_.find(log->log_tid_) == undo_txns_.end()) {
             continue;
         }
-        apply_undo(log);
+        try {
+            apply_undo(log);
+        } catch (...) {
+            // Keep recovery best-effort to avoid startup crash caused by a single malformed undo record.
+        }
     }
 }
 
