@@ -1,0 +1,6 @@
+Project(columns=[*])
+	Join(type=INLJ, outer=customers c, inner=orders o)
+		Scan(table=customers c, type=SeqScan)
+		Filter(conditon=[o.customer_id=c.customer_id])
+			Scan(table=orders o, type=IndexScan, using_index=idx_orders_customer_id)
+

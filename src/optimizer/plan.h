@@ -47,6 +47,13 @@ typedef enum PlanTag{
     T_Projection
 } PlanTag;
 
+enum class JoinAlgo {
+    BASIC_NLJ = 0,
+    MATERIALIZED_NLJ,
+    INDEX_NLJ,
+    SORT_MERGE
+};
+
 // 查询执行计划
 class Plan
 {
@@ -84,13 +91,16 @@ class ScanPlan : public Plan
 class JoinPlan : public Plan
 {
     public:
-        JoinPlan(PlanTag tag, std::shared_ptr<Plan> left, std::shared_ptr<Plan> right, std::vector<Condition> conds)
+        JoinPlan(PlanTag tag, std::shared_ptr<Plan> left, std::shared_ptr<Plan> right, std::vector<Condition> conds,
+                 JoinAlgo algo = JoinAlgo::MATERIALIZED_NLJ, std::vector<std::string> inner_index_cols = {})
         {
             Plan::tag = tag;
             left_ = std::move(left);
             right_ = std::move(right);
             conds_ = std::move(conds);
             type = INNER_JOIN;
+            join_algo_ = algo;
+            inner_index_cols_ = std::move(inner_index_cols);
         }
         ~JoinPlan(){}
         // 左节点
@@ -101,6 +111,8 @@ class JoinPlan : public Plan
         std::vector<Condition> conds_;
         // future TODO: 后续可以支持的连接类型
         JoinType type;
+        JoinAlgo join_algo_;
+        std::vector<std::string> inner_index_cols_;
 };
 
 class ProjectionPlan : public Plan
@@ -162,17 +174,20 @@ class DMLPlan : public Plan
 class DDLPlan : public Plan
 {
     public:
-        DDLPlan(PlanTag tag, std::string tab_name, std::vector<std::string> col_names, std::vector<ColDef> cols)
+        DDLPlan(PlanTag tag, std::string tab_name, std::vector<std::string> col_names, std::vector<ColDef> cols,
+                std::string index_name = "")
         {
             Plan::tag = tag;
             tab_name_ = std::move(tab_name);
             cols_ = std::move(cols);
             tab_col_names_ = std::move(col_names);
+            index_name_ = std::move(index_name);
         }
         ~DDLPlan(){}
         std::string tab_name_;
         std::vector<std::string> tab_col_names_;
         std::vector<ColDef> cols_;
+        std::string index_name_;
 };
 
 // help; show tables; desc tables; begin; abort; commit; rollback语句对应的plan

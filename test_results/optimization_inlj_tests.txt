@@ -1,0 +1,54 @@
+## Case 1: Materialized Nested Loop Join
+SQL: create table customers (customer_id int, name char(20));
+SQL: create table orders (order_id int, customer_id int);
+SQL: insert into customers values (1, 'Alice');
+SQL: insert into customers values (2, 'Bob');
+SQL: insert into orders values (10, 1);
+SQL: insert into orders values (11, 2);
+SQL: select * from customers c join orders o on c.customer_id = o.customer_id;
++------------------+------------------+------------------+------------------+
+|      customer_id |             name |         order_id |      customer_id |
++------------------+------------------+------------------+------------------+
+|                1 |            Alice |               10 |                1 |
+|                2 |              Bob |               11 |                2 |
++------------------+------------------+------------------+------------------+
+Total record(s): 2
+
+output.txt:
+| customer_id | name | order_id | customer_id |
+| 1 | Alice | 10 | 1 |
+| 2 | Bob | 11 | 2 |
+
+## Case 2: Index Nested Loop Join
+SQL: create table customers (customer_id int, name char(20), email char(20), address char(20));
+SQL: create table orders (order_id int, customer_id int, order_date char(20), total_amount float);
+SQL: insert into customers values (1, 'Alice', 'a@x', 'addr1');
+SQL: insert into customers values (2, 'Bob', 'b@x', 'addr2');
+SQL: insert into orders values (10, 1, '2026-01-01', 100.0);
+SQL: insert into orders values (11, 2, '2026-01-02', 200.0);
+SQL: create index idx_orders_customer_id on orders(customer_id);
+SQL: select * from customers c join orders o on c.customer_id = o.customer_id;
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+|      customer_id |             name |            email |          address |         order_id |      customer_id |       order_date |     total_amount |
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+|                1 |            Alice |              a@x |            addr1 |               10 |                1 |       2026-01-01 |       100.000000 |
+|                2 |              Bob |              b@x |            addr2 |               11 |                2 |       2026-01-02 |       200.000000 |
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+Total record(s): 2
+
+SQL: EXPLAIN SELECT * FROM customers c JOIN orders o ON c.customer_id = o.customer_id;
+Project(columns=[*])
+	Join(type=INLJ, outer=customers c, inner=orders o)
+		Scan(table=customers c, type=SeqScan)
+		Filter(conditon=[o.customer_id=c.customer_id])
+			Scan(table=orders o, type=IndexScan, using_index=idx_orders_customer_id)
+
+output.txt:
+| customer_id | name | email | address | order_id | customer_id | order_date | total_amount |
+| 1 | Alice | a@x | addr1 | 10 | 1 | 2026-01-01 | 100.000000 |
+| 2 | Bob | b@x | addr2 | 11 | 2 | 2026-01-02 | 200.000000 |
+Project(columns=[*])
+	Join(type=INLJ, outer=customers c, inner=orders o)
+		Scan(table=customers c, type=SeqScan)
+		Filter(conditon=[o.customer_id=c.customer_id])
+			Scan(table=orders o, type=IndexScan, using_index=idx_orders_customer_id)

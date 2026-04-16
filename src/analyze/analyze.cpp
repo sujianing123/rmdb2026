@@ -21,9 +21,19 @@ std::shared_ptr<Query> Analyze::do_analyze(std::shared_ptr<ast::TreeNode> parse)
     if (auto x = std::dynamic_pointer_cast<ast::SelectStmt>(parse))
     {
         // 处理表名
-        query->tables = std::move(x->tabs);
-        for (auto &tab_name : query->tables) {
-            sm_manager_->db_.get_table(tab_name);
+        for (auto &tab_ref : x->tabs) {
+            sm_manager_->db_.get_table(tab_ref->tab_name);
+            query->tables.push_back(tab_ref->tab_name);
+            query->alias_to_table[tab_ref->tab_name] = tab_ref->tab_name;
+            if (!tab_ref->alias.empty()) {
+                if (query->alias_to_table.count(tab_ref->alias) != 0) {
+                    throw RMDBError("Duplicate table alias: " + tab_ref->alias);
+                }
+                query->alias_to_table[tab_ref->alias] = tab_ref->tab_name;
+                query->table_to_alias[tab_ref->tab_name] = tab_ref->alias;
+            } else if (query->table_to_alias.count(tab_ref->tab_name) == 0) {
+                query->table_to_alias[tab_ref->tab_name] = tab_ref->tab_name;
+            }
         }
 
         // 处理target list，再target list中添加上表名，例如 a.id
@@ -43,12 +53,12 @@ std::shared_ptr<Query> Analyze::do_analyze(std::shared_ptr<ast::TreeNode> parse)
         } else {
             // infer table name from column name
             for (auto &sel_col : query->cols) {
-                sel_col = check_column(all_cols, sel_col);  // 列元数据校验
+                sel_col = check_column(all_cols, sel_col, query->alias_to_table);  // 列元数据校验
             }
         }
         //处理where条件
         get_clause(x->conds, query->conds);
-        check_clause(query->tables, query->conds);
+        check_clause(query->tables, query->conds, query->alias_to_table);
     } else if (auto x = std::dynamic_pointer_cast<ast::UpdateStmt>(parse)) {
         query->tables = {x->tab_name};
         sm_manager_->db_.get_table(x->tab_name);
@@ -120,7 +130,8 @@ std::shared_ptr<Query> Analyze::do_analyze(std::shared_ptr<ast::TreeNode> parse)
 }
 
 
-TabCol Analyze::check_column(const std::vector<ColMeta> &all_cols, TabCol target) {
+TabCol Analyze::check_column(const std::vector<ColMeta> &all_cols, TabCol target,
+                            const std::unordered_map<std::string, std::string> &alias_to_table) {
     if (target.tab_name.empty()) {
         // Table name not specified, infer table name from column name
         std::string tab_name;
@@ -137,6 +148,10 @@ TabCol Analyze::check_column(const std::vector<ColMeta> &all_cols, TabCol target
         }
         target.tab_name = tab_name;
     } else {
+        auto alias_it = alias_to_table.find(target.tab_name);
+        if (alias_it != alias_to_table.end()) {
+            target.tab_name = alias_it->second;
+        }
         bool found = false;
         for (auto &col : all_cols) {
             if (col.tab_name == target.tab_name && col.name == target.col_name) {
@@ -176,16 +191,17 @@ void Analyze::get_clause(const std::vector<std::shared_ptr<ast::BinaryExpr>> &sv
     }
 }
 
-void Analyze::check_clause(const std::vector<std::string> &tab_names, std::vector<Condition> &conds) {
+void Analyze::check_clause(const std::vector<std::string> &tab_names, std::vector<Condition> &conds,
+                           const std::unordered_map<std::string, std::string> &alias_to_table) {
     // auto all_cols = get_all_cols(tab_names);
     std::vector<ColMeta> all_cols;
     get_all_cols(tab_names, all_cols);
     // Get raw values in where clause
     for (auto &cond : conds) {
         // Infer table name from column name
-        cond.lhs_col = check_column(all_cols, cond.lhs_col);
+        cond.lhs_col = check_column(all_cols, cond.lhs_col, alias_to_table);
         if (!cond.is_rhs_val) {
-            cond.rhs_col = check_column(all_cols, cond.rhs_col);
+            cond.rhs_col = check_column(all_cols, cond.rhs_col, alias_to_table);
         }
         TabMeta &lhs_tab = sm_manager_->db_.get_table(cond.lhs_col.tab_name);
         auto lhs_col = lhs_tab.get_col(cond.lhs_col.col_name);

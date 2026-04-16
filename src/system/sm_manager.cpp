@@ -56,6 +56,18 @@ std::unique_ptr<char[]> build_index_key_for_record(const IndexMeta &index, const
     return key;
 }
 
+std::string make_index_display_name(const std::string &tab_name, const std::vector<std::string> &col_names,
+                                    const std::string &explicit_name = "") {
+    if (!explicit_name.empty()) {
+        return explicit_name;
+    }
+    std::string name = "idx_" + tab_name;
+    for (const auto &col_name : col_names) {
+        name += "_" + col_name;
+    }
+    return name;
+}
+
 }  // namespace
 
 /**
@@ -141,11 +153,17 @@ void SmManager::open_db(const std::string& db_name) {
     ifs >> db_;
     fhs_.clear();
     ihs_.clear();
+    index_display_names_.clear();
     for (auto &entry : db_.tabs_) {
         fhs_.emplace(entry.first, rm_manager_->open_file(entry.first));
         for (auto &index : entry.second.indexes) {
             auto ix_name = ix_manager_->get_index_name(entry.first, index.cols);
             ihs_.emplace(ix_name, ix_manager_->open_index(entry.first, index.cols));
+            std::vector<std::string> col_names;
+            for (const auto &col : index.cols) {
+                col_names.push_back(col.name);
+            }
+            index_display_names_[ix_name] = make_index_display_name(entry.first, col_names);
         }
     }
 }
@@ -433,7 +451,8 @@ void SmManager::drop_table(const std::string& tab_name, Context* context) {
  * @param {vector<string>&} col_names 索引包含的字段名称
  * @param {Context*} context
  */
-void SmManager::create_index(const std::string& tab_name, const std::vector<std::string>& col_names, Context* context) {
+void SmManager::create_index(const std::string& tab_name, const std::vector<std::string>& col_names, Context* context,
+                             const std::string &index_name) {
     TabMeta &tab = db_.get_table(tab_name);
     if (tab.is_index(col_names)) {
         throw IndexExistsError(tab_name, col_names);
@@ -479,6 +498,7 @@ void SmManager::create_index(const std::string& tab_name, const std::vector<std:
         col_it->index = true;
     }
     ihs_[ix_name] = std::move(ih);
+    index_display_names_[ix_name] = make_index_display_name(tab_name, col_names, index_name);
     flush_meta();
 }
 
@@ -514,6 +534,7 @@ void SmManager::drop_index(const std::string& tab_name, const std::vector<ColMet
         ix_manager_->close_index(ih_it->second.get());
         ihs_.erase(ih_it);
     }
+    index_display_names_.erase(ix_name);
     ix_manager_->destroy_index(tab_name, cols);
     tab.indexes.erase(index_it);
     for (auto &col_name : col_names) {
@@ -533,4 +554,13 @@ void SmManager::drop_index(const std::string& tab_name, const std::vector<ColMet
         col_it->index = still_indexed;
     }
     flush_meta();
+}
+
+std::string SmManager::get_index_display_name(const std::string &tab_name, const std::vector<std::string> &col_names) const {
+    std::string physical_name = ix_manager_->get_index_name(tab_name, col_names);
+    auto it = index_display_names_.find(physical_name);
+    if (it != index_display_names_.end()) {
+        return it->second;
+    }
+    return make_index_display_name(tab_name, col_names);
 }

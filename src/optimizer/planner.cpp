@@ -66,6 +66,45 @@ bool Planner::get_index_cols(std::string tab_name, std::vector<Condition> curr_c
     return !index_col_names.empty();
 }
 
+bool Planner::get_join_index_cols(const std::string &inner_tab_name, const std::vector<Condition> &join_conds,
+                                  const std::set<std::string> &outer_tables,
+                                  std::vector<std::string> &index_col_names) {
+    index_col_names.clear();
+    TabMeta &tab = sm_manager_->db_.get_table(inner_tab_name);
+    size_t best_prefix = 0;
+    for (auto &index : tab.indexes) {
+        size_t prefix = 0;
+        for (auto &index_col : index.cols) {
+            bool matched = false;
+            for (auto &cond : join_conds) {
+                if (cond.is_rhs_val || cond.op != OP_EQ) {
+                    continue;
+                }
+                bool lhs_is_inner = cond.lhs_col.tab_name == inner_tab_name && cond.lhs_col.col_name == index_col.name &&
+                                    outer_tables.count(cond.rhs_col.tab_name) != 0;
+                bool rhs_is_inner = cond.rhs_col.tab_name == inner_tab_name && cond.rhs_col.col_name == index_col.name &&
+                                    outer_tables.count(cond.lhs_col.tab_name) != 0;
+                if (lhs_is_inner || rhs_is_inner) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                break;
+            }
+            prefix++;
+        }
+        if (prefix > best_prefix) {
+            best_prefix = prefix;
+            index_col_names.clear();
+            for (size_t i = 0; i < prefix; ++i) {
+                index_col_names.push_back(index.cols[i].name);
+            }
+        }
+    }
+    return !index_col_names.empty();
+}
+
 /**
  * @brief 表算子条件谓词生成
  *
@@ -173,123 +212,81 @@ std::shared_ptr<Plan> Planner::physical_optimization(std::shared_ptr<Query> quer
 
 std::shared_ptr<Plan> Planner::make_one_rel(std::shared_ptr<Query> query)
 {
-    auto x = std::dynamic_pointer_cast<ast::SelectStmt>(query->parse);
     std::vector<std::string> tables = query->tables;
-    // // Scan table , 生成表算子列表tab_nodes
     std::vector<std::shared_ptr<Plan>> table_scan_executors(tables.size());
     for (size_t i = 0; i < tables.size(); i++) {
         auto curr_conds = pop_conds(query->conds, tables[i]);
-        // int index_no = get_indexNo(tables[i], curr_conds);
         std::vector<std::string> index_col_names;
         bool index_exist = get_index_cols(tables[i], curr_conds, index_col_names);
-        if (index_exist == false) {  // 该表没有索引
+        if (!index_exist) {
             index_col_names.clear();
             table_scan_executors[i] = 
                 std::make_shared<ScanPlan>(T_SeqScan, sm_manager_, tables[i], curr_conds, index_col_names);
-        } else {  // 存在索引
+        } else {
             table_scan_executors[i] =
                 std::make_shared<ScanPlan>(T_IndexScan, sm_manager_, tables[i], curr_conds, index_col_names);
         }
     }
-    // 只有一个表，不需要join。
-    if(tables.size() == 1)
-    {
+    if (tables.empty()) {
+        return nullptr;
+    }
+    if (tables.size() == 1) {
         return table_scan_executors[0];
     }
-    // 获取where条件
-    auto conds = std::move(query->conds);
-    std::shared_ptr<Plan> table_join_executors;
-    
-    int scantbl[tables.size()];
-    for(size_t i = 0; i < tables.size(); i++)
-    {
-        scantbl[i] = -1;
-    }
-    // 假设在ast中已经添加了jointree，这里需要修改的逻辑是，先处理jointree，然后再考虑剩下的部分
-    if(conds.size() >= 1)
-    {
-        // 有连接条件
+    auto conds = query->conds;
 
-        // 根据连接条件，生成第一层join
-        std::vector<std::string> joined_tables(tables.size());
+    auto pop_join_conds = [&](const std::set<std::string> &left_tables, const std::string &right_table) {
+        std::vector<Condition> picked;
         auto it = conds.begin();
         while (it != conds.end()) {
-            std::shared_ptr<Plan> left , right;
-            left = pop_scan(scantbl, it->lhs_col.tab_name, joined_tables, table_scan_executors);
-            right = pop_scan(scantbl, it->rhs_col.tab_name, joined_tables, table_scan_executors);
-            std::vector<Condition> join_conds{*it};
-            //建立join
-            // 判断使用哪种join方式
-            if(enable_nestedloop_join && enable_sortmerge_join) {
-                // 默认nested loop join
-                table_join_executors = std::make_shared<JoinPlan>(T_NestLoop, std::move(left), std::move(right), join_conds);
-            } else if(enable_nestedloop_join) {
-                table_join_executors = std::make_shared<JoinPlan>(T_NestLoop, std::move(left), std::move(right), join_conds);
-            } else if(enable_sortmerge_join) {
-                table_join_executors = std::make_shared<JoinPlan>(T_SortMerge, std::move(left), std::move(right), join_conds);
+            if (it->is_rhs_val) {
+                ++it;
+                continue;
+            }
+            bool lhs_right = it->lhs_col.tab_name == right_table;
+            bool rhs_right = it->rhs_col.tab_name == right_table;
+            bool lhs_left = left_tables.count(it->lhs_col.tab_name) != 0;
+            bool rhs_left = left_tables.count(it->rhs_col.tab_name) != 0;
+            if ((lhs_right && rhs_left) || (rhs_right && lhs_left)) {
+                picked.push_back(*it);
+                it = conds.erase(it);
             } else {
-                // error
-                throw RMDBError("No join executor selected!");
+                ++it;
             }
-
-            // table_join_executors = std::make_shared<JoinPlan>(T_NestLoop, std::move(left), std::move(right), join_conds);
-            it = conds.erase(it);
-            break;
         }
-        // 根据连接条件，生成第2-n层join
-        it = conds.begin();
-        while (it != conds.end()) {
-            std::shared_ptr<Plan> left_need_to_join_executors = nullptr;
-            std::shared_ptr<Plan> right_need_to_join_executors = nullptr;
-            bool isneedreverse = false;
-            if (std::find(joined_tables.begin(), joined_tables.end(), it->lhs_col.tab_name) == joined_tables.end()) {
-                left_need_to_join_executors = pop_scan(scantbl, it->lhs_col.tab_name, joined_tables, table_scan_executors);
-            }
-            if (std::find(joined_tables.begin(), joined_tables.end(), it->rhs_col.tab_name) == joined_tables.end()) {
-                right_need_to_join_executors = pop_scan(scantbl, it->rhs_col.tab_name, joined_tables, table_scan_executors);
-                isneedreverse = true;
-            } 
+        return picked;
+    };
 
-            if(left_need_to_join_executors != nullptr && right_need_to_join_executors != nullptr) {
-                std::vector<Condition> join_conds{*it};
-                std::shared_ptr<Plan> temp_join_executors = std::make_shared<JoinPlan>(T_NestLoop, 
-                                                                    std::move(left_need_to_join_executors), 
-                                                                    std::move(right_need_to_join_executors), 
-                                                                    join_conds);
-                table_join_executors = std::make_shared<JoinPlan>(T_NestLoop, std::move(temp_join_executors), 
-                                                                    std::move(table_join_executors), 
-                                                                    std::vector<Condition>());
-            } else if(left_need_to_join_executors != nullptr || right_need_to_join_executors != nullptr) {
-                if(isneedreverse) {
-                    std::map<CompOp, CompOp> swap_op = {
-                        {OP_EQ, OP_EQ}, {OP_NE, OP_NE}, {OP_LT, OP_GT}, {OP_GT, OP_LT}, {OP_LE, OP_GE}, {OP_GE, OP_LE},
-                    };
-                    std::swap(it->lhs_col, it->rhs_col);
-                    it->op = swap_op.at(it->op);
-                    left_need_to_join_executors = std::move(right_need_to_join_executors);
-                }
-                std::vector<Condition> join_conds{*it};
-                table_join_executors = std::make_shared<JoinPlan>(T_NestLoop, std::move(left_need_to_join_executors), 
-                                                                    std::move(table_join_executors), join_conds);
-            } else {
-                push_conds(std::move(&(*it)), table_join_executors);
+    std::shared_ptr<Plan> joined_plan = table_scan_executors[0];
+    std::set<std::string> joined_tables{tables[0]};
+    for (size_t i = 1; i < tables.size(); ++i) {
+        auto right_plan = table_scan_executors[i];
+        auto join_conds = pop_join_conds(joined_tables, tables[i]);
+        if (enable_nestedloop_join) {
+            JoinAlgo algo = JoinAlgo::MATERIALIZED_NLJ;
+            std::vector<std::string> inner_index_cols;
+            auto right_scan = std::dynamic_pointer_cast<ScanPlan>(right_plan);
+            if (right_scan != nullptr && get_join_index_cols(tables[i], join_conds, joined_tables, inner_index_cols)) {
+                right_scan->tag = T_IndexScan;
+                right_scan->index_col_names_ = inner_index_cols;
+                algo = JoinAlgo::INDEX_NLJ;
             }
-            it = conds.erase(it);
+            joined_plan = std::make_shared<JoinPlan>(T_NestLoop, std::move(joined_plan), std::move(right_plan),
+                                                     join_conds, algo, inner_index_cols);
+        } else if (enable_sortmerge_join) {
+            joined_plan = std::make_shared<JoinPlan>(T_SortMerge, std::move(joined_plan), std::move(right_plan),
+                                                     join_conds, JoinAlgo::SORT_MERGE);
+        } else {
+            throw RMDBError("No join executor selected!");
         }
-    } else {
-        table_join_executors = table_scan_executors[0];
-        scantbl[0] = 1;
+        joined_tables.insert(tables[i]);
     }
 
-    //连接剩余表
-    for (size_t i = 0; i < tables.size(); i++) {
-        if(scantbl[i] == -1) {
-            table_join_executors = std::make_shared<JoinPlan>(T_NestLoop, std::move(table_join_executors),
-                                                    std::move(table_scan_executors[i]), std::vector<Condition>());
-        }
+    for (auto &cond : conds) {
+        push_conds(&cond, joined_plan);
     }
 
-    return table_join_executors;
+    return joined_plan;
 
 }
 
@@ -360,7 +357,8 @@ std::shared_ptr<Plan> Planner::do_planner(std::shared_ptr<Query> query, Context 
         plannerRoot = std::make_shared<DDLPlan>(T_DropTable, x->tab_name, std::vector<std::string>(), std::vector<ColDef>());
     } else if (auto x = std::dynamic_pointer_cast<ast::CreateIndex>(query->parse)) {
         // create index;
-        plannerRoot = std::make_shared<DDLPlan>(T_CreateIndex, x->tab_name, x->col_names, std::vector<ColDef>());
+        plannerRoot = std::make_shared<DDLPlan>(T_CreateIndex, x->tab_name, x->col_names, std::vector<ColDef>(),
+                                                x->index_name);
     } else if (auto x = std::dynamic_pointer_cast<ast::DropIndex>(query->parse)) {
         // drop index
         plannerRoot = std::make_shared<DDLPlan>(T_DropIndex, x->tab_name, x->col_names, std::vector<ColDef>());

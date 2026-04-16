@@ -78,25 +78,27 @@ extern int yydebug;
     INDEX = 279,                   /* INDEX  */
     AND = 280,                     /* AND  */
     JOIN = 281,                    /* JOIN  */
-    EXIT = 282,                    /* EXIT  */
-    HELP = 283,                    /* HELP  */
-    TXN_BEGIN = 284,               /* TXN_BEGIN  */
-    TXN_COMMIT = 285,              /* TXN_COMMIT  */
-    TXN_ABORT = 286,               /* TXN_ABORT  */
-    TXN_ROLLBACK = 287,            /* TXN_ROLLBACK  */
-    ORDER_BY = 288,                /* ORDER_BY  */
-    ENABLE_NESTLOOP = 289,         /* ENABLE_NESTLOOP  */
-    ENABLE_SORTMERGE = 290,        /* ENABLE_SORTMERGE  */
-    STATIC_CHECKPOINT = 291,       /* STATIC_CHECKPOINT  */
-    LEQ = 292,                     /* LEQ  */
-    NEQ = 293,                     /* NEQ  */
-    GEQ = 294,                     /* GEQ  */
-    T_EOF = 295,                   /* T_EOF  */
-    IDENTIFIER = 296,              /* IDENTIFIER  */
-    VALUE_STRING = 297,            /* VALUE_STRING  */
-    VALUE_INT = 298,               /* VALUE_INT  */
-    VALUE_FLOAT = 299,             /* VALUE_FLOAT  */
-    VALUE_BOOL = 300               /* VALUE_BOOL  */
+    ON = 282,                      /* ON  */
+    AS = 283,                      /* AS  */
+    EXIT = 284,                    /* EXIT  */
+    HELP = 285,                    /* HELP  */
+    TXN_BEGIN = 286,               /* TXN_BEGIN  */
+    TXN_COMMIT = 287,              /* TXN_COMMIT  */
+    TXN_ABORT = 288,               /* TXN_ABORT  */
+    TXN_ROLLBACK = 289,            /* TXN_ROLLBACK  */
+    ORDER_BY = 290,                /* ORDER_BY  */
+    ENABLE_NESTLOOP = 291,         /* ENABLE_NESTLOOP  */
+    ENABLE_SORTMERGE = 292,        /* ENABLE_SORTMERGE  */
+    STATIC_CHECKPOINT = 293,       /* STATIC_CHECKPOINT  */
+    LEQ = 294,                     /* LEQ  */
+    NEQ = 295,                     /* NEQ  */
+    GEQ = 296,                     /* GEQ  */
+    T_EOF = 297,                   /* T_EOF  */
+    IDENTIFIER = 298,              /* IDENTIFIER  */
+    VALUE_STRING = 299,            /* VALUE_STRING  */
+    VALUE_INT = 300,               /* VALUE_INT  */
+    VALUE_FLOAT = 301,             /* VALUE_FLOAT  */
+    VALUE_BOOL = 302               /* VALUE_BOOL  */
   };
   typedef enum yytokentype yytoken_kind_t;
 #endif

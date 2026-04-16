@@ -109,9 +109,13 @@ struct DescTable : public TreeNode {
 struct CreateIndex : public TreeNode {
     std::string tab_name;
     std::vector<std::string> col_names;
+    std::string index_name;
 
     CreateIndex(std::string tab_name_, std::vector<std::string> col_names_) :
             tab_name(std::move(tab_name_)), col_names(std::move(col_names_)) {}
+
+    CreateIndex(std::string index_name_, std::string tab_name_, std::vector<std::string> col_names_) :
+            tab_name(std::move(tab_name_)), col_names(std::move(col_names_)), index_name(std::move(index_name_)) {}
 };
 
 struct DropIndex : public TreeNode {
@@ -230,9 +234,22 @@ struct JoinExpr : public TreeNode {
             left(std::move(left_)), right(std::move(right_)), conds(std::move(conds_)), type(type_) {}
 };
 
+struct TableRef : public TreeNode {
+    std::string tab_name;
+    std::string alias;
+
+    TableRef(std::string tab_name_, std::string alias_ = "") :
+            tab_name(std::move(tab_name_)), alias(std::move(alias_)) {}
+};
+
+struct SelectTableList {
+    std::vector<std::shared_ptr<TableRef>> table_refs;
+    std::vector<std::shared_ptr<BinaryExpr>> join_conds;
+};
+
 struct SelectStmt : public TreeNode {
     std::vector<std::shared_ptr<Col>> cols;
-    std::vector<std::string> tabs;
+    std::vector<std::shared_ptr<TableRef>> tabs;
     std::vector<std::shared_ptr<BinaryExpr>> conds;
     std::vector<std::shared_ptr<JoinExpr>> jointree;
 
@@ -242,7 +259,7 @@ struct SelectStmt : public TreeNode {
 
 
     SelectStmt(std::vector<std::shared_ptr<Col>> cols_,
-               std::vector<std::string> tabs_,
+               std::vector<std::shared_ptr<TableRef>> tabs_,
                std::vector<std::shared_ptr<BinaryExpr>> conds_,
                std::shared_ptr<OrderBy> order_) :
             cols(std::move(cols_)), tabs(std::move(tabs_)), conds(std::move(conds_)), 
@@ -285,6 +302,9 @@ struct SemValue {
 
     std::shared_ptr<Col> sv_col;
     std::vector<std::shared_ptr<Col>> sv_cols;
+    std::shared_ptr<TableRef> sv_table_ref;
+    std::vector<std::shared_ptr<TableRef>> sv_table_refs;
+    SelectTableList sv_select_tables;
 
     std::shared_ptr<SetClause> sv_set_clause;
     std::vector<std::shared_ptr<SetClause>> sv_set_clauses;

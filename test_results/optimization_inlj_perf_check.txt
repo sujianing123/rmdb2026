@@ -1,0 +1,68 @@
+SQL: set output_file off
+elapsed=0.003134s
+SQL: create table customers (customer_id int, name char(20), email char(32), address char(20));
+elapsed=0.002251s
+SQL: create table orders (order_id int, customer_id int, order_date char(20), total_amount float);
+elapsed=0.002422s
+SQL: load ../../test_results/generated/inlj_perf_customers.csv into customers;
+elapsed=0.050680s
+SQL: load ../../test_results/generated/inlj_perf_orders.csv into orders;
+elapsed=0.067933s
+SQL: EXPLAIN SELECT * FROM customers c JOIN orders o ON c.customer_id = o.customer_id;
+elapsed=0.024586s
+Project(columns=[*])
+	Join(type=MNLJ, outer=customers c, inner=orders o)
+		Scan(table=customers c, type=SeqScan)
+		Scan(table=orders o, type=SeqScan)
+
+SQL: select * from customers c join orders o on c.customer_id = o.customer_id where c.customer_id = 2500;
+elapsed=0.064384s
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+|      customer_id |             name |            email |          address |         order_id |      customer_id |       order_date |     total_amount |
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+|             2500 |            C2500 | c2500@example... |        addr_2500 |             2500 |             2500 |       2026-04-08 |     25000.000000 |
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+Total record(s): 1
+
+SQL: create index idx_orders_customer_id_perf on orders(customer_id);
+elapsed=0.116242s
+SQL: EXPLAIN SELECT * FROM customers c JOIN orders o ON c.customer_id = o.customer_id;
+elapsed=0.026660s
+Project(columns=[*])
+	Join(type=INLJ, outer=customers c, inner=orders o)
+		Scan(table=customers c, type=SeqScan)
+		Filter(conditon=[o.customer_id=c.customer_id])
+			Scan(table=orders o, type=IndexScan, using_index=idx_orders_customer_id_perf)
+
+SQL: select * from customers c join orders o on c.customer_id = o.customer_id where c.customer_id = 2500;
+elapsed=0.039337s
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+|      customer_id |             name |            email |          address |         order_id |      customer_id |       order_date |     total_amount |
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+|             2500 |            C2500 | c2500@example... |        addr_2500 |             2500 |             2500 |       2026-04-08 |     25000.000000 |
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+Total record(s): 1
+
+SQL: select * from customers c join orders o on c.customer_id = o.customer_id where c.customer_id >= 4990;
+elapsed=0.034747s
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+|      customer_id |             name |            email |          address |         order_id |      customer_id |       order_date |     total_amount |
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+|             4990 |            C4990 | c4990@example... |        addr_4990 |             4990 |             4990 |       2026-04-06 |     49900.000000 |
+|             4991 |            C4991 | c4991@example... |        addr_4991 |             4991 |             4991 |       2026-04-07 |     49910.000000 |
+|             4992 |            C4992 | c4992@example... |        addr_4992 |             4992 |             4992 |       2026-04-08 |     49920.000000 |
+|             4993 |            C4993 | c4993@example... |        addr_4993 |             4993 |             4993 |       2026-04-09 |     49930.000000 |
+|             4994 |            C4994 | c4994@example... |        addr_4994 |             4994 |             4994 |       2026-04-10 |     49940.000000 |
+|             4995 |            C4995 | c4995@example... |        addr_4995 |             4995 |             4995 |       2026-04-11 |     49950.000000 |
+|             4996 |            C4996 | c4996@example... |        addr_4996 |             4996 |             4996 |       2026-04-12 |     49960.000000 |
+|             4997 |            C4997 | c4997@example... |        addr_4997 |             4997 |             4997 |       2026-04-13 |     49970.000000 |
+|             4998 |            C4998 | c4998@example... |        addr_4998 |             4998 |             4998 |       2026-04-14 |     49980.000000 |
+|             4999 |            C4999 | c4999@example... |        addr_4999 |             4999 |             4999 |       2026-04-15 |     49990.000000 |
+|             5000 |            C5000 | c5000@example... |        addr_5000 |             5000 |             5000 |       2026-04-16 |     50000.000000 |
++------------------+------------------+------------------+------------------+------------------+------------------+------------------+------------------+
+Total record(s): 11
+
+
+MNLJ_time=0.064384s
+INLJ_time=0.039337s
+speedup=1.6367x

@@ -22,7 +22,7 @@ using namespace ast;
 
 // keywords
 %token SHOW TABLES CREATE TABLE DROP DESC INSERT INTO VALUES DELETE FROM ASC ORDER BY
-WHERE UPDATE SET SELECT INT CHAR FLOAT INDEX AND JOIN EXIT HELP TXN_BEGIN TXN_COMMIT TXN_ABORT TXN_ROLLBACK ORDER_BY ENABLE_NESTLOOP ENABLE_SORTMERGE STATIC_CHECKPOINT
+WHERE UPDATE SET SELECT INT CHAR FLOAT INDEX AND JOIN ON AS EXIT HELP TXN_BEGIN TXN_COMMIT TXN_ABORT TXN_ROLLBACK ORDER_BY ENABLE_NESTLOOP ENABLE_SORTMERGE STATIC_CHECKPOINT
 // non-keywords
 %token LEQ NEQ GEQ T_EOF
 
@@ -42,9 +42,11 @@ WHERE UPDATE SET SELECT INT CHAR FLOAT INDEX AND JOIN EXIT HELP TXN_BEGIN TXN_CO
 %type <sv_val> value
 %type <sv_vals> valueList
 %type <sv_str> tbName colName
-%type <sv_strs> tableList colNameList
+%type <sv_strs> colNameList
 %type <sv_col> col
 %type <sv_cols> colList selector
+%type <sv_table_ref> tableRef
+%type <sv_select_tables> tableList
 %type <sv_set_clause> setClause
 %type <sv_set_clauses> setClauses
 %type <sv_cond> condition
@@ -143,6 +145,10 @@ ddl:
     {
         $$ = std::make_shared<CreateIndex>($3, $5);
     }
+    |   CREATE INDEX IDENTIFIER ON tbName '(' colNameList ')'
+    {
+        $$ = std::make_shared<CreateIndex>($3, $5, $7);
+    }
     |   DROP INDEX tbName '(' colNameList ')'
     {
         $$ = std::make_shared<DropIndex>($3, $5);
@@ -164,7 +170,9 @@ dml:
     }
     |   SELECT selector FROM tableList optWhereClause opt_order_clause
     {
-        $$ = std::make_shared<SelectStmt>($2, $4, $5, $6);
+        auto conds = $4.join_conds;
+        conds.insert(conds.end(), $5.begin(), $5.end());
+        $$ = std::make_shared<SelectStmt>($2, $4.table_refs, conds, $6);
     }
     ;
 
@@ -378,18 +386,34 @@ selector:
     |   colList
     ;
 
-tableList:
+tableRef:
         tbName
     {
-        $$ = std::vector<std::string>{$1};
+        $$ = std::make_shared<TableRef>($1);
     }
-    |   tableList ',' tbName
+    |   tbName IDENTIFIER
     {
-        $$.push_back($3);
+        $$ = std::make_shared<TableRef>($1, $2);
     }
-    |   tableList JOIN tbName
+    |   tbName AS IDENTIFIER
     {
-        $$.push_back($3);
+        $$ = std::make_shared<TableRef>($1, $3);
+    }
+    ;
+
+tableList:
+        tableRef
+    {
+        $$.table_refs = std::vector<std::shared_ptr<TableRef>>{$1};
+    }
+    |   tableList ',' tableRef
+    {
+        $$.table_refs.push_back($3);
+    }
+    |   tableList JOIN tableRef ON whereClause
+    {
+        $$.table_refs.push_back($3);
+        $$.join_conds.insert($$.join_conds.end(), $5.begin(), $5.end());
     }
     ;
 

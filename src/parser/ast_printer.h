@@ -96,10 +96,17 @@ private:
             print_val(x->tab_name, offset);
         } else if (auto x = std::dynamic_pointer_cast<CreateIndex>(node)) {
             std::cout << "CREATE_INDEX\n";
+            if (!x->index_name.empty()) {
+                print_val(x->index_name, offset);
+            }
             print_val(x->tab_name, offset);
             // print_val(x->col_name, offset);
             for(auto col_name: x->col_names)
                 print_val(col_name, offset);
+        } else if (auto x = std::dynamic_pointer_cast<TableRef>(node)) {
+            std::cout << "TABLE_REF\n";
+            print_val(x->tab_name, offset);
+            print_val(x->alias, offset);
         } else if (auto x = std::dynamic_pointer_cast<DropIndex>(node)) {
             std::cout << "DROP_INDEX\n";
             print_val(x->tab_name, offset);
@@ -156,7 +163,7 @@ private:
         } else if (auto x = std::dynamic_pointer_cast<SelectStmt>(node)) {
             std::cout << "SELECT\n";
             print_node_list(x->cols, offset);
-            print_val_list(x->tabs, offset);
+            print_node_list(x->tabs, offset);
             print_node_list(x->conds, offset);
         } else if (auto x = std::dynamic_pointer_cast<TxnBegin>(node)) {
             std::cout << "BEGIN\n";

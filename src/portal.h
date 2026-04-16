@@ -168,9 +168,15 @@ class Portal
         } else if(auto x = std::dynamic_pointer_cast<JoinPlan>(plan)) {
             std::unique_ptr<AbstractExecutor> left = convert_plan_executor(x->left_, context);
             std::unique_ptr<AbstractExecutor> right = convert_plan_executor(x->right_, context);
+            std::string inner_tab_name;
+            std::vector<Condition> inner_filter_conds;
+            if (auto right_scan = std::dynamic_pointer_cast<ScanPlan>(x->right_)) {
+                inner_tab_name = right_scan->tab_name_;
+                inner_filter_conds = right_scan->conds_;
+            }
             std::unique_ptr<AbstractExecutor> join = std::make_unique<NestedLoopJoinExecutor>(
-                                std::move(left), 
-                                std::move(right), std::move(x->conds_));
+                                std::move(left), std::move(right), x->conds_, x->join_algo_,
+                                sm_manager_, context, inner_tab_name, inner_filter_conds, x->inner_index_cols_);
             return join;
         } else if(auto x = std::dynamic_pointer_cast<SortPlan>(plan)) {
             return std::make_unique<SortExecutor>(convert_plan_executor(x->subplan_, context), 

@@ -255,8 +255,12 @@ struct ExplainTableRef {
     std::string table_name;
     std::string alias;
 
-    std::string display_name() const {
+    std::string reference_name() const {
         return alias.empty() ? table_name : alias;
+    }
+
+    std::string qualified_table_name() const {
+        return alias.empty() ? table_name : table_name + " " + alias;
     }
 };
 
@@ -311,13 +315,11 @@ struct ExplainQuery {
 };
 
 struct ExplainPlanNode {
-    enum class Type { Filter = 0, Join = 1, Project = 2, Scan = 3 };
+    enum class Type { Project = 0, Join = 1, Filter = 2, Scan = 3 };
 
     Type type;
     std::string label;
-    std::string order_key;
     std::set<std::string> tables;
-    std::vector<std::string> join_condition_texts;
     std::vector<std::shared_ptr<ExplainPlanNode>> children;
 };
 
@@ -500,7 +502,7 @@ class ExplainBuilder {
             if (info.column_set.count(column.name) == 0) {
                 throw ColumnNotFoundError(column.name);
             }
-            return {info.ref.table_name, info.ref.display_name(), column.name};
+            return {info.ref.table_name, info.ref.reference_name(), column.name};
         }
 
         const TableInfo *matched = nullptr;
@@ -516,7 +518,7 @@ class ExplainBuilder {
         if (matched == nullptr) {
             throw ColumnNotFoundError(column.name);
         }
-        return {matched->ref.table_name, matched->ref.display_name(), column.name};
+        return {matched->ref.table_name, matched->ref.reference_name(), column.name};
     }
 
     ExplainOperand resolve_operand(const UnresolvedOperand &operand) const {
@@ -556,83 +558,18 @@ class ExplainBuilder {
             }
         }
 
-        std::unordered_map<std::string, std::set<std::string>> required_columns;
-        if (!query.select_all && query.tables.size() > 1) {
-            for (const auto &column : resolved_select_columns_) {
-                required_columns[column.table_name].insert(column.column_name);
-            }
-            for (const auto &cond : resolved_conditions_) {
-                if (cond.lhs.is_column) {
-                    required_columns[cond.lhs.column.table_name].insert(cond.lhs.column.column_name);
-                }
-                if (cond.rhs.is_column) {
-                    required_columns[cond.rhs.column.table_name].insert(cond.rhs.column.column_name);
-                }
-            }
-        }
-
-        std::unordered_map<std::string, std::shared_ptr<ExplainPlanNode>> table_nodes;
-        for (const auto &entry : tables_by_name_) {
-            const auto &info = entry.second;
-            auto scan = std::make_shared<ExplainPlanNode>();
-            scan->type = ExplainPlanNode::Type::Scan;
-            scan->label = "Scan(table=" + info.ref.table_name + ")";
-            scan->order_key = info.ref.table_name;
-            scan->tables = {info.ref.table_name};
-            std::shared_ptr<ExplainPlanNode> node = scan;
-
-            auto required_it = required_columns.find(info.ref.table_name);
-            if (required_it != required_columns.end() && required_it->second.size() < info.columns.size()) {
-                auto project = std::make_shared<ExplainPlanNode>();
-                project->type = ExplainPlanNode::Type::Project;
-                project->tables = node->tables;
-                auto project_cols = project_columns_for_table(info.ref.table_name, required_it->second);
-                project->label = "Project(columns=[" + join_strings(project_cols) + "])";
-                project->order_key = join_strings(project_cols);
-                project->children.push_back(node);
-                node = project;
-            }
-
-            auto filter_it = local_filters.find(info.ref.table_name);
-            if (filter_it != local_filters.end() && !filter_it->second.empty()) {
-                auto filter = std::make_shared<ExplainPlanNode>();
-                filter->type = ExplainPlanNode::Type::Filter;
-                filter->tables = node->tables;
-                auto cond_texts = condition_texts(filter_it->second);
-                filter->label = "Filter(condition=[" + join_strings(cond_texts) + "])";
-                filter->order_key = join_strings(cond_texts);
-                filter->children.push_back(node);
-                node = filter;
-            }
-            table_nodes[info.ref.table_name] = node;
-        }
-
-        std::shared_ptr<ExplainPlanNode> joined = build_join_tree(table_nodes, join_conditions);
-
+        auto joined = build_join_tree(query, local_filters, join_conditions);
         auto root = std::make_shared<ExplainPlanNode>();
         root->type = ExplainPlanNode::Type::Project;
         root->tables = joined->tables;
         if (query.select_all) {
             root->label = "Project(columns=[*])";
-            root->order_key = "*";
         } else {
             auto root_cols = projection_columns_for_root();
             root->label = "Project(columns=[" + join_strings(root_cols) + "])";
-            root->order_key = join_strings(root_cols);
         }
         root->children.push_back(joined);
         return root;
-    }
-
-    std::vector<std::string> project_columns_for_table(const std::string &table_name,
-                                                       const std::set<std::string> &columns) const {
-        std::vector<std::string> result;
-        const auto &info = tables_by_name_.at(table_name);
-        for (const auto &column_name : columns) {
-            result.push_back(info.ref.display_name() + "." + column_name);
-        }
-        std::sort(result.begin(), result.end());
-        return result;
     }
 
     std::vector<std::string> projection_columns_for_root() const {
@@ -642,6 +579,97 @@ class ExplainBuilder {
         }
         std::sort(result.begin(), result.end());
         return result;
+    }
+
+    bool get_local_index_cols(const std::string &table_name, const std::vector<ExplainCondition> &conditions,
+                              std::vector<std::string> *index_cols) const {
+        index_cols->clear();
+        const auto &tab = sm_manager_->db_.get_table(table_name);
+        size_t best_prefix = 0;
+        for (const auto &index : tab.indexes) {
+            size_t prefix = 0;
+            bool seen_range = false;
+            for (const auto &index_col : index.cols) {
+                const ExplainCondition *eq_cond = nullptr;
+                const ExplainCondition *range_cond = nullptr;
+                for (const auto &cond : conditions) {
+                    if (!cond.lhs.is_column || cond.lhs.column.table_name != table_name ||
+                        cond.lhs.column.column_name != index_col.name || cond.rhs.is_column) {
+                        continue;
+                    }
+                    if (cond.op == "=") {
+                        eq_cond = &cond;
+                        break;
+                    }
+                    if (cond.op == "<" || cond.op == "<=" || cond.op == ">" || cond.op == ">=") {
+                        range_cond = &cond;
+                    }
+                }
+                if (eq_cond != nullptr && !seen_range) {
+                    prefix++;
+                    continue;
+                }
+                if (range_cond != nullptr && !seen_range) {
+                    prefix++;
+                    seen_range = true;
+                    break;
+                }
+                break;
+            }
+            if (prefix > best_prefix) {
+                best_prefix = prefix;
+                index_cols->clear();
+                for (size_t i = 0; i < prefix; ++i) {
+                    index_cols->push_back(index.cols[i].name);
+                }
+            }
+        }
+        return !index_cols->empty();
+    }
+
+    bool get_join_index_cols(const std::string &inner_table, const std::vector<ExplainCondition> &join_conditions,
+                             const std::set<std::string> &outer_tables,
+                             std::vector<std::string> *index_cols) const {
+        index_cols->clear();
+        const auto &tab = sm_manager_->db_.get_table(inner_table);
+        size_t best_prefix = 0;
+        for (const auto &index : tab.indexes) {
+            size_t prefix = 0;
+            for (const auto &index_col : index.cols) {
+                bool matched = false;
+                for (const auto &cond : join_conditions) {
+                    if (!cond.is_join_condition() || cond.op != "=") {
+                        continue;
+                    }
+                    bool lhs_is_inner = cond.lhs.column.table_name == inner_table &&
+                                        cond.lhs.column.column_name == index_col.name &&
+                                        outer_tables.count(cond.rhs.column.table_name) != 0;
+                    bool rhs_is_inner = cond.rhs.column.table_name == inner_table &&
+                                        cond.rhs.column.column_name == index_col.name &&
+                                        outer_tables.count(cond.lhs.column.table_name) != 0;
+                    if (lhs_is_inner || rhs_is_inner) {
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched) {
+                    break;
+                }
+                prefix++;
+            }
+            if (prefix > best_prefix) {
+                best_prefix = prefix;
+                index_cols->clear();
+                for (size_t i = 0; i < prefix; ++i) {
+                    index_cols->push_back(index.cols[i].name);
+                }
+            }
+        }
+        return !index_cols->empty();
+    }
+
+    std::string index_display_name(const std::string &table_name, const std::vector<std::string> &index_cols) const {
+        return sm_manager_->get_index_display_name(table_name, index_cols);
     }
 
     std::vector<std::string> condition_texts(const std::vector<ExplainCondition> &conditions) const {
@@ -654,97 +682,33 @@ class ExplainBuilder {
         return result;
     }
 
-    static std::string join_strings(const std::vector<std::string> &items) {
+    ExplainCondition orient_inner_condition(ExplainCondition condition, const std::string &inner_table) const {
+        if (!condition.lhs.is_column || !condition.rhs.is_column) {
+            return condition;
+        }
+        if (condition.lhs.column.table_name == inner_table) {
+            return condition;
+        }
+        if (condition.rhs.column.table_name == inner_table) {
+            std::swap(condition.lhs, condition.rhs);
+            condition.op = reverse_op(condition.op);
+        }
+        return condition;
+    }
+
+    static std::string join_strings(const std::vector<std::string> &items, const std::string &sep = ",") {
         std::ostringstream oss;
         for (size_t i = 0; i < items.size(); ++i) {
             if (i > 0) {
-                oss << ",";
+                oss << sep;
             }
             oss << items[i];
         }
         return oss.str();
     }
 
-    double estimate_join_cardinality(const std::set<std::string> &current_tables,
-                                     const std::string &candidate_table,
-                                     double current_cardinality,
-                                     const std::vector<ExplainCondition> &join_conditions) const {
-        double candidate_cardinality = static_cast<double>(tables_by_name_.at(candidate_table).cardinality);
-        double estimate = std::max(1.0, current_cardinality) * std::max(1.0, candidate_cardinality);
-        bool connected = false;
-        for (const auto &cond : join_conditions) {
-            if (!cond.is_join_condition()) {
-                continue;
-            }
-            bool lhs_in_current = current_tables.count(cond.lhs.column.table_name) != 0;
-            bool rhs_in_current = current_tables.count(cond.rhs.column.table_name) != 0;
-            bool lhs_is_candidate = cond.lhs.column.table_name == candidate_table;
-            bool rhs_is_candidate = cond.rhs.column.table_name == candidate_table;
-            if ((lhs_in_current && rhs_is_candidate) || (rhs_in_current && lhs_is_candidate)) {
-                connected = true;
-                double left = static_cast<double>(tables_by_name_.at(cond.lhs.column.table_name).cardinality);
-                double right = static_cast<double>(tables_by_name_.at(cond.rhs.column.table_name).cardinality);
-                if (cond.op == "=") {
-                    estimate /= std::max(1.0, std::max(left, right));
-                } else {
-                    estimate /= 3.0;
-                }
-            }
-        }
-        if (!connected) {
-            estimate *= 1000.0;
-        }
-        return std::max(1.0, estimate);
-    }
-
-    std::shared_ptr<ExplainPlanNode> make_join_node(std::shared_ptr<ExplainPlanNode> left,
-                                                    std::shared_ptr<ExplainPlanNode> right,
-                                                    std::vector<ExplainCondition> conds) const {
-        auto join = std::make_shared<ExplainPlanNode>();
-        join->type = ExplainPlanNode::Type::Join;
-        join->children = {std::move(left), std::move(right)};
-        join->tables = join->children[0]->tables;
-        join->tables.insert(join->children[1]->tables.begin(), join->children[1]->tables.end());
-        std::vector<std::string> tables(join->tables.begin(), join->tables.end());
-        std::sort(tables.begin(), tables.end());
-        join->join_condition_texts = condition_texts(conds);
-        join->label =
-            "Join(tables=[" + join_strings(tables) + "],condition=[" + join_strings(join->join_condition_texts) + "])";
-        join->order_key = join_strings(tables);
-        return join;
-    }
-
-    void refresh_join_label(const std::shared_ptr<ExplainPlanNode> &node) const {
-        if (node->type != ExplainPlanNode::Type::Join) {
-            return;
-        }
-        std::vector<std::string> tables(node->tables.begin(), node->tables.end());
-        std::sort(tables.begin(), tables.end());
-        std::sort(node->join_condition_texts.begin(), node->join_condition_texts.end());
-        node->label =
-            "Join(tables=[" + join_strings(tables) + "],condition=[" + join_strings(node->join_condition_texts) + "])";
-    }
-
-    bool attach_join_condition(const std::shared_ptr<ExplainPlanNode> &node, const ExplainCondition &condition) const {
-        if (node->type != ExplainPlanNode::Type::Join) {
-            return false;
-        }
-        auto referenced = condition.referenced_tables();
-        if (!std::includes(node->tables.begin(), node->tables.end(), referenced.begin(), referenced.end())) {
-            return false;
-        }
-        for (const auto &child : node->children) {
-            if (attach_join_condition(child, condition)) {
-                return true;
-            }
-        }
-        node->join_condition_texts.push_back(condition.to_string());
-        refresh_join_label(node);
-        return true;
-    }
-
     std::vector<ExplainCondition> pop_join_conditions(const std::set<std::string> &left_tables,
-                                                      const std::set<std::string> &right_tables,
+                                                      const std::string &right_table,
                                                       std::vector<ExplainCondition> *remaining) const {
         std::vector<ExplainCondition> picked;
         auto it = remaining->begin();
@@ -756,8 +720,8 @@ class ExplainBuilder {
             }
             bool lhs_in_left = left_tables.count(cond.lhs.column.table_name) != 0;
             bool rhs_in_left = left_tables.count(cond.rhs.column.table_name) != 0;
-            bool lhs_in_right = right_tables.count(cond.lhs.column.table_name) != 0;
-            bool rhs_in_right = right_tables.count(cond.rhs.column.table_name) != 0;
+            bool lhs_in_right = cond.lhs.column.table_name == right_table;
+            bool rhs_in_right = cond.rhs.column.table_name == right_table;
             if ((lhs_in_left && rhs_in_right) || (lhs_in_right && rhs_in_left)) {
                 picked.push_back(cond);
                 it = remaining->erase(it);
@@ -768,91 +732,115 @@ class ExplainBuilder {
         return picked;
     }
 
-    std::shared_ptr<ExplainPlanNode> build_join_tree(
-        std::unordered_map<std::string, std::shared_ptr<ExplainPlanNode>> &table_nodes,
-        const std::vector<ExplainCondition> &join_conditions) const {
-        std::vector<std::string> tables;
-        for (const auto &entry : tables_by_name_) {
-            tables.push_back(entry.first);
+    std::shared_ptr<ExplainPlanNode> make_scan_node(const ExplainTableRef &ref, bool use_index,
+                                                    const std::string &index_name = "") const {
+        auto scan = std::make_shared<ExplainPlanNode>();
+        scan->type = ExplainPlanNode::Type::Scan;
+        scan->tables = {ref.table_name};
+        scan->label = "Scan(table=" + ref.qualified_table_name() + ", type=" + (use_index ? "IndexScan" : "SeqScan");
+        if (use_index) {
+            scan->label += ", using_index=" + index_name;
         }
-        std::sort(tables.begin(), tables.end());
-        if (tables.size() == 1) {
-            return table_nodes.at(tables.front());
-        }
-
-        std::vector<ExplainCondition> remaining_join_conditions = join_conditions;
-        double best_estimate = std::numeric_limits<double>::max();
-        std::pair<std::string, std::string> best_pair{tables[0], tables[1]};
-        for (size_t i = 0; i < tables.size(); ++i) {
-            for (size_t j = i + 1; j < tables.size(); ++j) {
-                std::set<std::string> left_tables{tables[i]};
-                double estimate = estimate_join_cardinality(left_tables, tables[j],
-                                                            static_cast<double>(tables_by_name_.at(tables[i]).cardinality),
-                                                            join_conditions);
-                if (estimate < best_estimate ||
-                    (std::abs(estimate - best_estimate) < 1e-9 &&
-                     std::pair<std::string, std::string>{tables[i], tables[j]} < best_pair)) {
-                    best_estimate = estimate;
-                    best_pair = {tables[i], tables[j]};
-                }
-            }
-        }
-
-        std::set<std::string> current_tables{best_pair.first, best_pair.second};
-        auto current = make_join_node(table_nodes.at(best_pair.first), table_nodes.at(best_pair.second),
-                                      pop_join_conditions({best_pair.first}, {best_pair.second},
-                                                          &remaining_join_conditions));
-        double current_cardinality = best_estimate;
-
-        std::vector<std::string> remaining_tables;
-        for (const auto &table : tables) {
-            if (current_tables.count(table) == 0) {
-                remaining_tables.push_back(table);
-            }
-        }
-
-        while (!remaining_tables.empty()) {
-            size_t best_index = 0;
-            double best_next = std::numeric_limits<double>::max();
-            for (size_t i = 0; i < remaining_tables.size(); ++i) {
-                double estimate =
-                    estimate_join_cardinality(current_tables, remaining_tables[i], current_cardinality, join_conditions);
-                if (estimate < best_next ||
-                    (std::abs(estimate - best_next) < 1e-9 && remaining_tables[i] < remaining_tables[best_index])) {
-                    best_next = estimate;
-                    best_index = i;
-                }
-            }
-            std::string next_table = remaining_tables[best_index];
-            current = make_join_node(current, table_nodes.at(next_table),
-                                     pop_join_conditions(current_tables, {next_table}, &remaining_join_conditions));
-            current_tables.insert(next_table);
-            current_cardinality = best_next;
-            remaining_tables.erase(remaining_tables.begin() + static_cast<long>(best_index));
-        }
-
-        for (const auto &condition : remaining_join_conditions) {
-            attach_join_condition(current, condition);
-        }
-        return current;
+        scan->label += ")";
+        return scan;
     }
 
-    static int node_rank(ExplainPlanNode::Type type) {
-        return static_cast<int>(type);
+    std::shared_ptr<ExplainPlanNode> wrap_filter(std::shared_ptr<ExplainPlanNode> child,
+                                                 const std::vector<ExplainCondition> &conditions) const {
+        if (conditions.empty()) {
+            return child;
+        }
+        auto filter = std::make_shared<ExplainPlanNode>();
+        filter->type = ExplainPlanNode::Type::Filter;
+        filter->tables = child->tables;
+        filter->label = "Filter(conditon=[" + join_strings(condition_texts(conditions)) + "])";
+        filter->children.push_back(std::move(child));
+        return filter;
+    }
+
+    std::shared_ptr<ExplainPlanNode> make_table_subtree(const ExplainTableRef &ref,
+                                                        const std::vector<ExplainCondition> &local_conditions) const {
+        std::vector<std::string> index_cols;
+        bool use_index = get_local_index_cols(ref.table_name, local_conditions, &index_cols);
+        auto scan = make_scan_node(ref, use_index, use_index ? index_display_name(ref.table_name, index_cols) : "");
+        return wrap_filter(scan, local_conditions);
+    }
+
+    std::string subtree_display_name(const std::set<std::string> &tables) const {
+        std::vector<std::string> names;
+        for (const auto &ref_entry : tables_by_name_) {
+            if (tables.count(ref_entry.first) != 0) {
+                names.push_back(ref_entry.second.ref.qualified_table_name());
+            }
+        }
+        std::sort(names.begin(), names.end());
+        return join_strings(names, ",");
+    }
+
+    std::shared_ptr<ExplainPlanNode> build_join_tree(
+        const ExplainQuery &query, const std::unordered_map<std::string, std::vector<ExplainCondition>> &local_filters,
+        const std::vector<ExplainCondition> &join_conditions) const {
+        const auto &first_ref = query.tables.front();
+        auto current = make_table_subtree(first_ref, local_filters.count(first_ref.table_name) != 0
+                                                         ? local_filters.at(first_ref.table_name)
+                                                         : std::vector<ExplainCondition>{});
+        std::set<std::string> joined_tables{first_ref.table_name};
+        std::vector<ExplainCondition> remaining_join_conditions = join_conditions;
+
+        for (size_t i = 1; i < query.tables.size(); ++i) {
+            const auto &inner_ref = query.tables[i];
+            auto join_conds = pop_join_conditions(joined_tables, inner_ref.table_name, &remaining_join_conditions);
+            std::vector<ExplainCondition> index_cols_join_source = join_conds;
+            std::vector<std::string> join_index_cols;
+            bool use_inlj = get_join_index_cols(inner_ref.table_name, join_conds, joined_tables, &join_index_cols);
+
+            std::shared_ptr<ExplainPlanNode> inner_subtree;
+            std::string join_type = "MNLJ";
+            if (use_inlj) {
+                join_type = "INLJ";
+                auto scan = make_scan_node(inner_ref, true, index_display_name(inner_ref.table_name, join_index_cols));
+                std::vector<ExplainCondition> pushed_conditions;
+                pushed_conditions.reserve(join_conds.size());
+                for (const auto &cond : join_conds) {
+                    pushed_conditions.push_back(orient_inner_condition(cond, inner_ref.table_name));
+                }
+                auto local_it = local_filters.find(inner_ref.table_name);
+                if (local_it != local_filters.end()) {
+                    pushed_conditions.insert(pushed_conditions.end(), local_it->second.begin(), local_it->second.end());
+                }
+                inner_subtree = wrap_filter(scan, pushed_conditions);
+            } else {
+                std::vector<ExplainCondition> local_conditions;
+                auto local_it = local_filters.find(inner_ref.table_name);
+                if (local_it != local_filters.end()) {
+                    local_conditions = local_it->second;
+                }
+                inner_subtree = make_table_subtree(inner_ref, local_conditions);
+            }
+
+            auto join = std::make_shared<ExplainPlanNode>();
+            join->type = ExplainPlanNode::Type::Join;
+            join->tables = joined_tables;
+            join->tables.insert(inner_ref.table_name);
+            join->label = "Join(type=" + join_type + ", outer=" + subtree_display_name(joined_tables) + ", inner=" +
+                          inner_ref.qualified_table_name() + ")";
+            join->children.push_back(current);
+            join->children.push_back(inner_subtree);
+            current = join;
+            joined_tables.insert(inner_ref.table_name);
+        }
+
+        if (!remaining_join_conditions.empty()) {
+            current = wrap_filter(current, remaining_join_conditions);
+        }
+        return current;
     }
 
     std::string render(const std::shared_ptr<ExplainPlanNode> &node, int depth = 0) const {
         std::string result(depth, '\t');
         result += node->label;
         result += '\n';
-        auto children = node->children;
-        std::sort(children.begin(), children.end(), [](const auto &lhs, const auto &rhs) {
-            if (node_rank(lhs->type) != node_rank(rhs->type)) {
-                return node_rank(lhs->type) < node_rank(rhs->type);
-            }
-            return lhs->order_key < rhs->order_key;
-        });
-        for (const auto &child : children) {
+        for (const auto &child : node->children) {
             result += render(child, depth + 1);
         }
         return result;
